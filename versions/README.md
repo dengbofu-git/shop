@@ -1,5 +1,7 @@
 # tea_saas当前模块版本清单
 
+2026-11-11客服独立任务与界面精简交付：core0.20.4／support_ai0.37.0／web0.42.1／ai_storage0.9.2（导入安全回归）；基于PR37已合入的主干保留偏好维护及其修复，原本机0.36.1等编号仅是历史本地阶段，不覆盖主干changelog。独立任务先迁移再加载，默认关闭；交付范围、测试及运行边界见[本轮客服交付证据](../docs/sdd/evidence/2026-11-11-agent-support-delivery/verification.md)。
+
 2026-11-11自动账户偏好独立交付：默认关闭，支持明确聊天增量、真实完成采购、人工正负六字段编辑及删除屏障。此PR不包含其他未提交的独立任务、精准导航、RAG或支付改动；[交付验证](../docs/sdd/evidence/2026-11-11-automatic-account-preferences/verification.md)与[先前本机启用](../docs/sdd/evidence/2026-11-11-automatic-account-preferences-activation/verification.md)分开记录。
 
 2026-11-04 CI连接生命周期后续：support_ai0.32.6及goods0.7.7／supplier0.4.8／engagement0.2.6显式释放结束线程的数据库连接。3项强引用PG回归先RED再GREEN，流式相关18项通过；完整回归及远端状态见[证据](../docs/sdd/evidence/2026-11-04-ci-stream-connections/verification.md)。无迁移、业务库写入或服务重启。
@@ -39,7 +41,7 @@
 
 | 模块 | 当前版本 | 当前核对状态 | 完整变更记录 |
 | --- | --- | --- | --- |
-| core · 项目核心 | 0.20.3 | 自动账户偏好独立交付，迁移／人工屏障／软排序及有界worker验证见本轮证据。 | [core](changelogs/core.md) |
+| core · 项目核心 | 0.20.4 | 新增独立推荐任务开关及MCP契约，保留主干运行入口。 | [core](changelogs/core.md) |
 | users · 用户与权限 | 0.4.4 | 登录Hash计数修复随最新版加载，Redis故障降级保留；无真实账号登录写入验收。 | [users](changelogs/users.md) |
 | goods · 商品管理 | 0.7.7 | 种子命令使用PG库名及集群身份守卫；导入并发在PG通过。 | [goods](changelogs/goods.md) |
 | carts · 购物车 | 0.4.1 | 快照在写入前复核本次选择上限；已有消费游标、故障重试及新加购保留均回归通过。 | [carts](changelogs/carts.md) |
@@ -50,9 +52,9 @@
 | logistics · 物流 | 0.1.2 | 本人买家、本店完整订单或平台显式权限读取物流；拒绝跨账号及商家混合单，已本地启用。 | [logistics](changelogs/logistics.md) |
 | supplier · 商家与结算 | 0.4.8 | 同店销售币种覆盖计数已本机加载，实际94笔历史未知币种排除数通过，原数据不回填。 | [supplier](changelogs/supplier.md) |
 | admin_panel · 平台运营 | 0.4.3 | CNY财务汇总排除历史未知和其他币种，保留订单数及角色/权限控制，已本地启用。 | [admin_panel](changelogs/admin_panel.md) |
-| support_ai · 智能客服 | 0.36.2 | 保留主干语义补查开关及覆盖提示；自动账户偏好独立交付，迁移／人工屏障／软排序及有界worker验证见本轮证据。 | [support_ai](changelogs/support_ai.md) |
-| ai_storage · AI 记忆与知识存储 | 0.9.1 | 自动账户偏好独立交付，迁移／人工屏障／软排序及有界worker验证见本轮证据。 | [ai_storage](changelogs/ai_storage.md) |
-| web · 页面与前端资源 | 0.42.0 | 自动账户偏好独立交付，迁移／人工屏障／软排序及有界worker验证见本轮证据。 | [web](changelogs/web.md) |
+| support_ai · 智能客服 | 0.37.0 | 独立推荐任务、已有商品追问、精准导航及证据覆盖修复；交付副本隔离验证。 | [support_ai](changelogs/support_ai.md) |
+| ai_storage · AI 记忆与知识存储 | 0.9.2 | 自动账户偏好独立交付，迁移／人工屏障／软排序及有界worker验证见本轮证据。 | [ai_storage](changelogs/ai_storage.md) |
+| web · 页面与前端资源 | 0.42.1 | 推荐切换收进头部折叠入口，快捷问题仅空白新咨询展示；保留偏好与历史恢复。 | [web](changelogs/web.md) |
 | engagement · 站内咨询与商品评价 | 0.2.6 | 咨询／评价及并发在PG通过，旧源测试启动器移除。 | [engagement](changelogs/engagement.md) |
 
 买家评价仅从“我的订单”的对应商品进入，查看／提交绑定该订单商品；不提供独立“我的评价”导航和跨订单评价列表。

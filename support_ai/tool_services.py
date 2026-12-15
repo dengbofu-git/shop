@@ -20,6 +20,7 @@ from .total_budget_intent import CURRENCY
 from .order_contracts import rule_order_query
 from .grounding import COVERAGE_UNCONFIRMED, generate_grounded_answer, split_coverage_notes
 from .bundle_references import bundle_products
+from .model_context import model_context
 
 
 GENERIC_CATEGORIES = {'茶', '茶叶', '茶类', '商品', '茶品', 'tea', 'teas', 'products', 'tea products'}
@@ -162,12 +163,13 @@ def normalize_recommendation(raw, message, history, memory, request, *, tool=Non
 
 def create_tool_handlers(model, knowledge_search, message, resolved_question, history, memory, order_context=None,
                          knowledge_context_chars=12000, scoped_knowledge_search=None, knowledge_notes=None,
-                         order_query_context=None, *, data_access=None):
+                         order_query_context=None, *, data_access=None, purchase_history=None):
     """All arguments supplied by the authenticated application, never from model tool names."""
     if data_access is None:
         raise RuntimeError('MCP data access is required')
     knowledge_search, scoped_knowledge_search, knowledge_notes = data_access.search, data_access.scoped_search, data_access.notes
-    history_json = json.dumps(history, ensure_ascii=False)
+    history_json = json.dumps(model_context(history), ensure_ascii=False)
+    condition_history = history if purchase_history is None else purchase_history
 
     def result(step, status='success', data=None, sources=None, unmet=None):
         return ToolResult(step_id=step.id, tool=step.tool, status=status, data=data or {},
@@ -257,7 +259,7 @@ def create_tool_handlers(model, knowledge_search, message, resolved_question, hi
                         raw.evidence = [e for e in raw.evidence if e.field != 'preferred.' + field]
                         raw.evidence.extend(IntentEvidence(field='preferred.' + field, value=value,
                             source='MEMORY', source_id=memory['id'], quote=value) for value in values)
-                intent, unmet = normalize_recommendation(apply_purchase_topic(raw, topic), message, history, memory,
+                intent, unmet = normalize_recommendation(apply_purchase_topic(raw, topic), message, condition_history, memory,
                                                        step.request, tool=step.tool, limit=condition_limit, data_access=data_access)
             else:
                 for attempt in range(2):
@@ -268,7 +270,7 @@ def create_tool_handlers(model, knowledge_search, message, resolved_question, hi
                              'resolved': resolved_question, 'memory': json.dumps(memory, ensure_ascii=False),
                              'repair': json.dumps(diagnostics[-1], ensure_ascii=False) if diagnostics else '无；首次提取'})
                         raw = RecommendationIntent.model_validate(raw)
-                        intent, unmet = normalize_recommendation(apply_purchase_topic(raw, topic), message, history, memory,
+                        intent, unmet = normalize_recommendation(apply_purchase_topic(raw, topic), message, condition_history, memory,
                                                                step.request, tool=step.tool, limit=condition_limit, data_access=data_access)
                         break
                     except ValueError as exc:
@@ -420,8 +422,13 @@ def create_tool_handlers(model, knowledge_search, message, resolved_question, hi
         return result(step, queried['status'], queried['data'])
 
     def clarify(step, completed):
-        return result(step, 'needs_clarification', {'answer': '您希望了解茶叶知识、挑选商品，还是查询订单？请补充具体对象或要求。'})
+        return result(step, 'needs_clarification', {'answer': step.clarification_question or '您希望了解茶叶知识、挑选商品，还是查询订单？请补充具体对象或要求。'})
+
+    def navigate(step, completed):
+        from .navigation import navigation_data
+        return result(step, data=navigation_data(step.navigation_target, step.request))
 
     return {'recommend_products': recommend, 'recommend_bundle': recommend,
             'explain_recommendations': explain_recommendations, 'introduce_tea': introduce,
-            'get_product_details': product_details, 'get_order_status': orders, 'ask_clarification': clarify}
+            'get_product_details': product_details, 'get_order_status': orders, 'ask_clarification': clarify,
+            'show_navigation': navigate}

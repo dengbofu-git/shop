@@ -353,6 +353,7 @@ class GroundedHttpTests(DatabaseTestCase):
     databases = {'default',ai_db_alias()}
 
     def setUp(self):
+        self.client.defaults['HTTP_X_SUPPORT_CONTRACT'] = 'focused-query-v1'
         from .mcp_testing import enable_synthetic_mcp
         enable_synthetic_mcp(self)
         from users.models import UserProfile

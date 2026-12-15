@@ -108,17 +108,15 @@ class PreviewSession:
         history = self.history()
         order_query_context = OrderQueryContext(owner_id=self.user.pk if self.user else None,
             references=references, active_order_id=self.order_binding.active_order_id,
-            active_order_at=self.order_binding.active_order_at,
-            previous_page=next((turn.response['order_result'] for turn in reversed(self.turns)
-                if turn.created_at >= timezone.now() - timedelta(hours=HISTORY_HOURS)
-                and turn.response.get('order_result')), {}))
+            active_order_at=self.order_binding.active_order_at)
         usage = Usage()
         result = None
         retriever = None
         self.last_error = None
         try:
             config = self.configuration()
-            result = fixed_result(safe_message, history)
+            from .workflow import navigation_result
+            result = navigation_result(safe_message, history) or fixed_result(safe_message, history)
             if result is None:
                 with observe_agent(config) as observation:
                     memory = None

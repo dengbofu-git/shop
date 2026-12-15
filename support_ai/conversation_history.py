@@ -27,7 +27,8 @@ def page_number(value, default, maximum=MAX_PAGE_SIZE):
 
 
 def history_value(value):
-    return redact_value(value)
+    from .task_projection import public_response
+    return public_response(value)
 
 
 def title_for(text):

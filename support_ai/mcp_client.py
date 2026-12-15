@@ -178,6 +178,9 @@ class AgentDataAccess:
     def __init__(self, *, config, message, owner_id=None, conversation=None, references=None,
                  selection=None, order_context=None, preview_history=None):
         self.config, self.order_context = config, order_context
+        # Assigned by the authenticated host after loading its task directory;
+        # the planner may select a binding later in the same request.
+        self.task_context = None
         private_root = Path(settings.SUPPORT_MCP_PRIVATE_ROOT)
         private_root.mkdir(parents=True, exist_ok=True)
         if private_root.is_symlink():
@@ -188,7 +191,7 @@ class AgentDataAccess:
         self.expires = time.time() + min(120, settings.SUPPORT_MCP_REQUEST_TIMEOUT)
         binding = {}
         if preview_history is not None and order_context:
-            binding = {key: getattr(order_context, key) for key in ('active_order_id','active_order_at','previous_page')}
+            binding = {key: getattr(order_context, key) for key in ('active_order_id','active_order_at')}
             if binding['active_order_at'] is not None:
                 binding['active_order_at'] = binding['active_order_at'].isoformat()
         allowed = list(ARGUMENTS)
@@ -264,8 +267,10 @@ class AgentDataAccess:
                 if rpc:
                     rpc.set_attribute('agent.mcp.telemetry', 'unavailable')
                 trace_context = outgoing_context()
+                task_binding = self._purchase_binding() if tool in ('search_products', 'recommend_bundle') else None
                 write_private(self.folder.name, 'input', {'nonce':self.nonce, 'sequence':self.sequence,
-                              'model_budget':allocation, 'trace_context':trace_context})
+                              'model_budget':allocation, 'trace_context':trace_context,
+                              'task_binding':task_binding})
                 reply = self.transport.request('tools/call', {'name':tool, 'arguments':arguments},
                                                timeout=min(settings.SUPPORT_MCP_CALL_TIMEOUT, remaining))
                 try:
@@ -279,15 +284,15 @@ class AgentDataAccess:
                     rpc.set_attribute('agent.mcp.telemetry', status)
             handed_off = True
             usage = private.get('model_usage')
+            payload = validate_payload(tool, reply.get('structuredContent'))
+            if reply.get('isError'):
+                raise McpServiceError('INVALID_BACKEND_RESPONSE')
             if self.order_context:
                 effects = private['order_effects']
                 if set(effects) != {'binding_changed','selected_order_id','not_queryable','conversation_missing','navigation_tokens','pending_order_page'}:
                     raise McpServiceError('INVALID_BACKEND_RESPONSE')
                 for key, value in effects.items():
                     setattr(self.order_context, key, value)
-            payload = validate_payload(tool, reply.get('structuredContent'))
-            if reply.get('isError'):
-                raise McpServiceError('INVALID_BACKEND_RESPONSE')
             if tool == 'search_knowledge':
                 self.audit, self.last_notes = payload['data']['audit'], payload['data']['notes']
             return payload
@@ -304,6 +309,18 @@ class AgentDataAccess:
                 if usage:
                     for key in self.remote_usage:
                         self.remote_usage[key] += usage[key]
+
+    def _purchase_binding(self):
+        """Keep trusted task identity in the signed handoff, outside tool arguments."""
+        if self.task_context is None:
+            return None
+        binding = self.task_context.binding
+        continuing = binding is not None and binding.operation == 'use'
+        return {'operation': binding.operation if binding is not None else 'none',
+                'task_id': str(binding.id) if continuing else None,
+                'task_revision': binding.revision if continuing else None,
+                'conversation_revision': self.task_context.conversation_revision,
+                'legacy_source_turn_id': binding.migrated_from_turn_id if binding is not None else None}
 
     def history(self):
         return self.call('get_conversation_context')['data']['history']

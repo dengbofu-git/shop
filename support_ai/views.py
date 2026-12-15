@@ -17,7 +17,7 @@ from users.models import UserProfile
 from ai_storage.models import BuyerMemory
 
 from .contracts import Preferences
-from .context import (ConversationConflict, PreferenceStorageUnavailable, commit_turn,
+from .context import (ConversationConflict, PreferenceStorageUnavailable, commit_turn, recent_context,
                       replay, saved_preferences, HISTORY_TURNS)
 from .models import SupportConversation
 from .conversation_history import list_conversations, conversation_page
@@ -27,16 +27,27 @@ from pydantic import ValidationError
 from .mcp_client import AgentDataAccess, McpServiceError
 from .planning import explicit_requests
 from .streaming import progress, StreamCancelled
+from .task_projection import public_response, support_contract
+from .task_repository import TaskAccessDenied, TaskEvidenceUnavailable
 
 
 logger = logging.getLogger(__name__)
 
+SUPPORT_CONTRACT = 'focused-query-v1'
+
+
+def _contract_error(request):
+    if request.headers.get('X-Support-Contract') != support_contract():
+        return _response({'error': '智能助手已更新，请刷新页面后开始新咨询。',
+                          'error_code': 'SUPPORT_CONTRACT_CHANGED', 'retryable': False}, 409)
+    return None
+
 
 def _response(data, status):
-    from .pii import redact_value
-    data = redact_value(data)
+    data = public_response(data)
     response = JsonResponse(data, status=status, json_dumps_params={'ensure_ascii': False})
     response['Cache-Control'] = 'no-store'
+    response['X-Support-Contract'] = support_contract()
     return response
 
 
@@ -84,14 +95,27 @@ def _prepare_chat(request):
     user, error = _buyer(request)
     if error is not None:
         return error
+    contract_error = _contract_error(request)
+    if contract_error is not None:
+        return contract_error
     if len(request.body) > 10000:
         return _response({'error': '消息过长，请缩短后重试。'}, 413)
     try:
         body = json.loads(request.body)
-        if not isinstance(body, dict) or set(body) - {'message', 'conversation_id', 'request_id', 'expected_revision', 'bundle_selection'}:
+        if not isinstance(body, dict) or set(body) - {'message', 'conversation_id', 'request_id', 'expected_revision', 'bundle_selection', 'task_selection'}:
             raise ValueError('unknown input')
         message = body.get('message', '')
         selection = body.get('bundle_selection')
+        task_selection = body.get('task_selection')
+        if task_selection is not None:
+            if (not getattr(settings, 'SUPPORT_TASK_STATE_ENABLED', False) or selection is not None
+                    or not isinstance(task_selection, dict)
+                    or set(task_selection) != {'task_id', 'expected_revision'}
+                    or not isinstance(task_selection['task_id'], str)
+                    or type(task_selection['expected_revision']) is not int
+                    or task_selection['expected_revision'] < 1 or not body.get('conversation_id')):
+                raise ValueError('invalid task selection')
+            uuid.UUID(task_selection['task_id'])
         if selection is not None:
             from .bundle_references import BUNDLE_ID
             if (not isinstance(selection, dict) or set(selection) != {'request_id', 'bundle_id'}
@@ -114,7 +138,7 @@ def _prepare_chat(request):
     request_hash = hashlib.sha256(json.dumps(body, ensure_ascii=False, sort_keys=True).encode('utf-8')).hexdigest()
     return dict(user=user, message=message, selection=selection, request_id=request_id,
                 conversation_id=conversation_id, expected=expected, request_hash=request_hash,
-                profile_source_at=profile_source_at)
+                task_selection=task_selection, profile_source_at=profile_source_at)
 
 
 @require_POST
@@ -128,6 +152,7 @@ def chat(request):
         response = event_response(request, lambda: _chat_json(prepared))
         if response is None:
             return _response({'error':'当前咨询较多，请稍后重试。', 'error_code':'STREAM_BUSY', 'retryable':True},503)
+        response['X-Support-Contract'] = support_contract()
         return response
     return _chat_json(prepared)
 
@@ -137,6 +162,7 @@ def _chat_json(prepared):
     user, message, selection = (prepared[k] for k in ('user','message','selection'))
     request_id, conversation_id, expected, request_hash = (prepared[k] for k in
         ('request_id','conversation_id','expected','request_hash'))
+    task_selection = prepared.get('task_selection')
     try:
         previous = replay(user, request_id, request_hash)
         if previous is not None:
@@ -145,14 +171,24 @@ def _chat_json(prepared):
         if conversation_id is not None:
             conversation = SupportConversation.objects.filter(pk=conversation_id, user=user).first()
             if conversation is None:
-                return _response({'error': '会话不存在或无权访问。'}, 404)
+                return _response({'error': '会话不存在或无权访问。',
+                                  'error_code': 'CONVERSATION_NOT_FOUND', 'retryable': False}, 404)
         revision = conversation.revision if conversation else 0
         if expected is not None and expected != revision:
             raise ConversationConflict('会话已更新，请重新读取后再提交')
+        from .navigation import MORE, navigation_mentions
+        if selection is None and task_selection is None and (navigation_mentions(message) or MORE.fullmatch(message.strip())):
+            from .workflow import navigation_result
+            navigation = navigation_result(message, recent_context(conversation))
+            if navigation is not None:
+                response = dict(navigation['response'], pii_redacted=navigation.get('pii_redacted', False))
+                return _response(commit_turn(user, conversation, revision, request_id, request_hash,
+                                             navigation['safe_message'], response,
+                                             profile_source_at=prepared.get('profile_source_at')), 200)
         # Keep authentication, ownership, revision and idempotency checks, while
         # skipping model configuration, PostgreSQL memory and business tools.
         from .workflow import fixed_result
-        fixed = fixed_result(message) if selection is None else None
+        fixed = fixed_result(message) if selection is None and task_selection is None else None
         if fixed is not None:
             response = dict(fixed['response'], pii_redacted=fixed.get('pii_redacted', False))
             progress('saving')
@@ -182,6 +218,12 @@ def _chat_json(prepared):
             if conversation or selection:
                 progress('history')
             history = data_access.history() if conversation or selection else []
+            task_context = None
+            if getattr(settings, 'SUPPORT_TASK_STATE_ENABLED', False):
+                from .task_repository import load_task_context
+                task_context = load_task_context(user, conversation, history, selection=task_selection,
+                                                 message=safe_message)
+                data_access.task_context = task_context
             memory = load_agent_preferences(data_access, safe_message, history)
             model = lazy_configured_model(agent_config)
             graph = build_graph(model, tool_factory=lambda state: create_tool_handlers(
@@ -191,10 +233,12 @@ def _chat_json(prepared):
                 knowledge_context_chars=agent_config.retrieval_context_chars,
                 order_query_context=order_query_context,
                 data_access=data_access,
+                purchase_history=task_context.evidence_history if task_context is not None else None,
             ))
             result = graph.invoke({
                 'message': safe_message, 'recent_turns': history, 'memory': memory,
                 'owner_id': user.pk, 'preference_unavailable': getattr(data_access, 'preference_unavailable', False),
+                'task_context': task_context,
             }, config={'callbacks': [observation.callback] if observation.callback else []})
             observation.finish(result)
             if order_query_context.conversation_missing:
@@ -205,6 +249,12 @@ def _chat_json(prepared):
             if result['tool_results'] and all(r['status'] in ('error', 'skipped') for r in result['tool_results']):
                 raise RuntimeError('All Agent tools failed')
             response = dict(result['response'], pii_redacted=safe_message != message.strip() or result.get('pii_redacted', False))
+            from .order_contracts import invalid_display_reference
+            if (not response.get('compliance_blocked') and invalid_display_reference(safe_message)
+                    and any(r['status'] == 'needs_clarification' for r in result['tool_results'])):
+                order_query_context.binding_changed = True
+                order_query_context.selected_order_id = ''
+                order_query_context.pending_order_page = {'ids': []}
             response = attach_order_links(response, order_query_context)
             if observation.trace_id:
                 response['trace_id'] = observation.trace_id
@@ -213,12 +263,17 @@ def _chat_json(prepared):
                 user, conversation, revision, request_id, request_hash, safe_message, response,
                 order_id=order_query_context.selected_order_id if order_query_context.binding_changed else None,
                 order_page=order_query_context.pending_order_page,
+                task_context=task_context,
                 profile_source_at=prepared.get('profile_source_at'),
             )
     except StreamCancelled:
         return _response({'error':'本轮连接已关闭。','error_code':'CANCELLED','retryable':True},499)
     except ConversationConflict as exc:
         return _response({'error': str(exc)}, 409)
+    except TaskAccessDenied:
+        return _response({'error': '这项需求不存在或无法选择。', 'error_code': 'TASK_NOT_QUERYABLE'}, 404)
+    except TaskEvidenceUnavailable as exc:
+        return _response({'error': str(exc), 'error_code': 'TASK_RECONFIRM_REQUIRED', 'retryable': False}, 409)
     except McpServiceError as exc:
         if exc.code == 'CONVERSATION_CONFLICT':
             return _response({'error': '会话已更新，请重新读取后再提交。', 'error_code': exc.code}, 409)
@@ -266,7 +321,8 @@ def preferences(request):
         return error
     if request.method == 'GET':
         record = saved_preferences(user)
-        return _response({'preferences': record['preferences'] if record else Preferences().model_dump()}, 200)
+        return _response({'preferences': record['preferences'] if record else Preferences().model_dump(),
+                          'support_contract': support_contract()}, 200)
     if request.method == 'DELETE':
         from ai_storage.profile_service import manual_preferences
         return _response({'preferences': manual_preferences(user, delete=True)}, 200)
@@ -293,6 +349,9 @@ def conversation_list(request):
     user, error = _buyer(request)
     if error is not None:
         return error
+    contract_error = _contract_error(request)
+    if contract_error is not None:
+        return contract_error
     if not user.is_active:
         return _response({'error': '登录状态已失效，请重新登录。'}, 401)
     try:
@@ -308,13 +367,20 @@ def conversation_detail(request, conversation_id):
     user, error = _buyer(request)
     if error is not None:
         return error
+    contract_error = _contract_error(request)
+    if contract_error is not None:
+        return contract_error
     if not user.is_active:
         return _response({'error': '登录状态已失效，请重新登录。'}, 401)
     conversation = SupportConversation.objects.filter(pk=conversation_id, user=user).first()
     if conversation is None:
-        return _response({'error': '会话不存在或无权访问。'}, 404)
+        return _response({'error': '会话不存在或无权访问。',
+                          'error_code': 'CONVERSATION_NOT_FOUND', 'retryable': False}, 404)
     try:
         data = conversation_page(conversation, user, request.GET, default_limit=HISTORY_TURNS)
+        if getattr(settings, 'SUPPORT_TASK_STATE_ENABLED', False):
+            from .task_repository import task_metadata
+            data.update(task_metadata(user, conversation))
     except ValueError:
         return _response({'error': '对话记录分页参数无效，请重新打开该咨询。'}, 400)
     return _response(data, 200)

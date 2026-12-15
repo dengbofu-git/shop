@@ -19,6 +19,9 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(os.getenv('DJANGO_ENV_FILE', BASE_DIR / '.env'), override=False)
 load_dotenv(os.getenv('DJANGO_POSTGRES_ENV_FILE', BASE_DIR / '.env.postgres'), override=False)
+load_dotenv(os.getenv('DJANGO_PADDLEOCR_ENV_FILE', BASE_DIR / (
+    '.scratch/paddleocr/client.env' if os.getenv('DJANGO_ENV_FILE') == '/run/secrets/app.env'
+    else '.scratch/runtime/ocr-host.env')), override=False)
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/3.2/howto/deployment/checklist/
@@ -215,6 +218,7 @@ SUPPORT_MCP_PRIVATE_ROOT = BASE_DIR / '.scratch' / 'agent-mcp'
 # Request-local RAG expansion. Operational model/reranker settings still come
 # from AgentConfiguration; these bounded pipeline switches need no DB migration.
 SUPPORT_RAG_QUERY_ENABLED = os.getenv('SUPPORT_RAG_QUERY_ENABLED', 'true').lower() == 'true'
+SUPPORT_TASK_STATE_ENABLED = os.getenv('SUPPORT_TASK_STATE_ENABLED', 'false').lower() == 'true'
 # Automatic account preference updates require the new schema and a worker.
 # Never opt a running environment into model calls through a code update.
 SUPPORT_AUTO_PROFILE_ENABLED = os.getenv('SUPPORT_AUTO_PROFILE_ENABLED', 'false').lower() == 'true'
@@ -280,6 +284,7 @@ ALIPAY_PAY_URL = os.environ['ALIPAY_PAY_URL']
 ALIPAY_APP_ID = os.environ['ALIPAY_APP_ID']
 ALIPAY_APP_PRIVATE_KEY = os.environ['ALIPAY_APP_PRIVATE_KEY']
 ALIPAY_APP_NOTIFY_URL = os.environ['ALIPAY_APP_NOTIFY_URL']
+ALIPAY_SELLER_ID = os.getenv('ALIPAY_SELLER_ID', '').strip()
 # 支付完成后跳转的前端页面地址（pays/notify 已改为动态获取，此配置作为备用）
 FRONTEND_BASE_URL = os.environ['FRONTEND_BASE_URL']
 

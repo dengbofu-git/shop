@@ -1,9 +1,9 @@
 schemaVersion: '0.2'
 capabilityId: CAP-AI-003
-specVersion: 0.3.0
-status: partial-evidence
+specVersion: 0.4.0
+status: implementation-in-progress
 executable: false
-note: 2026-10-30已有定向隔离证据，见evidence/2026-10-30-rule-implementation/verification.md；以下result表示完整场景验收，未由单元或集成测试数量自动提升。
+note: 2026-11-05用户批准精准查询与导航设计0.2.0并要求实现；以下完整场景待本轮证据，不继承2026-10-30的历史测试或启用状态。
 scenarios:
 - id: AC-AI-003-01
   name: 本人状态
@@ -33,12 +33,12 @@ scenarios:
   then: 两种情况同404和ORDER_NOT_QUERYABLE，不回退其他订单、不提交成功轮次
   result: not-run
 - id: AC-AI-003-04
-  name: 范围及分页
+  name: 日期少量摘要及完整浏览入口
   references:
   - REQ-AI-003-02
-  given: 本人不同日期、不同状态订单超过20笔
-  when: 查询recent、日期或all并下一页
-  then: recent最多3，all每页最多20，上海首尾日期包含；未隐藏本人全部状态，不猜有效含义
+  given: 本人不同创建日期及状态订单超过三笔
+  when: 查询recent、日期范围或请求完整浏览
+  then: 日期先筛后取最近最多三笔，上海首尾包含；完整浏览给订单中心入口，不枚举全部或额外COUNT，无业务游标；不猜有效含义或声称中心支持日期恢复
   result: not-run
 - id: AC-AI-003-05
   name: 新追问与重放
@@ -86,7 +86,7 @@ scenarios:
   name: 页面错误
   references:
   - REQ-AI-003-08
-  given: 有历史、部分完成、失败和分页
+  given: 有历史咨询分页、部分完成、业务失败和导航入口
   when: 恢复、重试、切换账号
   then: 按screen-spec区分状态，保留可重试输入，无账号串读
   result: not-run
@@ -121,7 +121,7 @@ scenarios:
   references:
   - REQ-AI-003-02
   - REQ-AI-003-03
-  given: 本人页内20项映射存在，之后有新订单插入
+  given: 本人当前展示最多三项私有映射存在，之后有新订单插入
   when: 询问第二笔、过期或伪造页位置
   then: 第二笔仍指展示时同一订单并重查；跨会话、失效、歧义澄清，不重新排序猜测
   result: not-run
@@ -133,4 +133,60 @@ scenarios:
   given: 已保存部分完成轮次
   when: 同ID同内容、改内容、恢复历史
   then: 不重复工具或轮次；变更内容冲突，失败步骤不成为成功订单或偏好事实
+  result: not-run
+- id: AC-AI-003-16
+  name: 两个严格导航目标
+  references: [REQ-AI-003-08, REQ-AI-003-10]
+  given: 请求订单中心和商品采购，或普通商品／搭配方案结果
+  when: 装配JSON、SSE、预览及历史响应并渲染
+  then: actions最多两项且仅type与有限target；按任务顺序去重，共享原生链接在合规检查后及方案提前返回前显示，无自定义URL，不自动导航或调用模型
+  result: not-run
+- id: AC-AI-003-17
+  name: 浏览语义和最近结果焦点
+  references: [REQ-AI-003-02, REQ-AI-003-10]
+  given: 最近提交为商品、订单、多领域或知识／澄清结果
+  when: 说更多或下一页，以及查这笔全部状态、不要全部查第二笔、再推荐两款或介绍全部茶类
+  then: 唯一结果领域导航，歧义澄清不追溯旧场景；否定、单笔查询、新推荐及知识任务保留原语义
+  result: not-run
+- id: AC-AI-003-18
+  name: 单轮对象与日期边界
+  references: [REQ-AI-003-02, REQ-AI-003-03, REQ-AI-003-09]
+  given: 明确对象与日期、非法日期、多编号或两个订单查询，另有明确商品导航
+  when: 校验并执行任务
+  then: 每轮最多一个订单事实结果；对象与日期取交集、不回退其他订单；无效参数仅澄清对应订单任务并保留导航，不执行默认recent；付款／发货历史不改作创建日期
+  result: not-run
+- id: AC-AI-003-19
+  name: 导航独立依赖和外部预算
+  references: [REQ-AI-003-07, REQ-AI-003-09, REQ-AI-003-10]
+  given: 订单／商品／偏好服务失败或外部预算耗尽，且存在独立明确导航
+  when: 执行纯导航或混合任务
+  then: 本地导航不读业务、不消费外部预算；必要会话快照可靠读取，认证／会话／revision及全局合规整轮拒绝仍优先，入口不伪装成业务查询成功
+  result: not-run
+- id: AC-AI-003-20
+  name: 推荐及订单状态延续
+  references: [REQ-AI-003-03, REQ-AI-003-11]
+  given: 有待补推荐条件及已展示订单绑定
+  when: 导航、无关知识、插入订单或推荐与导航组合，以及no_match／引用失效／技术失败
+  then: 导航保留推荐和订单且不续期；推荐子任务更新自身，焦点取本轮真实结果；提交no_match／失效清映射，参数澄清／技术失败不替换不续期；SSE在途不持久绑定
+  result: not-run
+- id: AC-AI-003-21
+  name: 新契约与旧客户端刷新
+  references: [REQ-AI-003-06, REQ-AI-003-08, REQ-AI-003-11]
+  given: JSON／SSE及历史缺失或旧X-Support-Contract，或原咨询已被清理
+  when: 提交、回放、读取或pageshow／BFCache恢复
+  then: 失配在流式／幂等前409 SUPPORT_CONTRACT_CHANGED retryable=false；会话失效404 CONVERSATION_NOT_FOUND；明确刷新且不重发旧输入，不自动新建替代咨询；同版本返回保留新咨询，其他正常错误语义保持
+  result: not-run
+- id: AC-AI-003-22
+  name: 严格原生MCP及无分页DTO
+  references: [REQ-AI-003-02, REQ-AI-003-05, REQ-AI-003-10]
+  given: 同版MCP bridge／worker／生成schema及HTTP／预览投影
+  when: 直接传旧all／page或检查已提交响应与重放
+  then: 旧字段枚举直接拒绝；order_result最多三项并保留queried_at，无has_more／next_cursor／page_offset／snapshot_at／total_count；历史列表和轮次分页保留
+  result: not-run
+- id: AC-AI-003-23
+  name: 旧助手清理和业务保护
+  references: [REQ-AI-003-05, REQ-AI-003-06, REQ-AI-003-11]
+  given: 显式目标PG／Redis及冻结的旧咨询集合，含无conversation_id及SSE／MCP在途执行
+  when: 冻结并确认旧链不能再提交后清理、同步代码资源及新契约启用；中断后续跑
+  then: 只删旧咨询轮次及专属映射，新namespace空咨询；保护偏好知识配置监控登录交易采购车回执及站内咨询；旧卡片新操作失效、成功同操作仍幂等，合法匿名订单链接保持；失败闭助手、续跑不删新咨询，无启动自动清库
   result: not-run

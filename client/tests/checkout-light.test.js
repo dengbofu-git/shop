@@ -33,7 +33,7 @@ test('confirmation rejects too many SKU rows with the actual limit and preserves
 test('confirmation counts SKU rows rather than units and keeps old previews compatible',async()=>{
     for(const data of [preview(1,20,99),preview(20,20),preview(21,undefined)]){
         const app=await confirmation(data);assert.equal(app.get('go_pay').disabled,false);
-        app.get('go_pay').events.click();assert.equal(app.context.location.href,'payment.html?address_id=1&settlement_type=0');
+        app.get('go_pay').events.click();assert.equal(app.context.location.href,'payment.html?address_id=1&settlement_type=0&auto_pay=1');
     }
 });
 test('server preview limit errors keep confirmation disabled and point to cart',async()=>{

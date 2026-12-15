@@ -17,6 +17,7 @@ from .order_queries import OrderQueryContext, attach_order_links, query_orders
 
 class OrderNavigationTests(TestCase):
     def setUp(self):
+        self.client.defaults['HTTP_X_SUPPORT_CONTRACT'] = 'focused-query-v1'
         redis = patch('orders.views.get_redis_connection')
         redis.start()
         self.addCleanup(redis.stop)

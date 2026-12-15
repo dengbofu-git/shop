@@ -1,0 +1,11 @@
+{
+  "observed_at": "2026-11-11T08:59:51.3134214Z",
+  "container_id": "10faa38c944843dbf89e986b6a6f6517bbdd8e45d04d16e52d4e1b78c416ea3e",
+  "ownership_label_verified": true,
+  "tmpfs_verified": true,
+  "container_removed": true,
+  "automatically_removed_on_stop": true,
+  "explicit_rm_reported_already_absent": true,
+  "native_backup_retained": true,
+  "shared_infrastructure_untouched": true
+}

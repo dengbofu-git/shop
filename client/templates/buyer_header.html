@@ -1,5 +1,6 @@
 <link rel="stylesheet" href="/static/css/buyer-favorites.css?v=20261018-procurement-grid5">
-<link rel="stylesheet" href="/static/css/buyer-account-menu.css?v=20261022-menu">
+<link rel="stylesheet" href="/static/css/buyer-account-menu.css?v=20261105-guest-auth">
+<script defer src="/static/js/buyer-account-auth.js?v=20261105-guest-auth"></script>
 <script defer src="/static/js/buyer-favorites.js?v=20261018-trace-disabled"></script>
 {% include 'shared/engagement_assets.html' %}
 <header class="buyer-topbar" id="buyer-topbar">
@@ -22,7 +23,10 @@
             <a href="myCollect.html" class="topbar-link topbar-ico" title="收藏">❤️ <span data-i18n="favorites">我的收藏</span></a>
             <a href="recent.html" class="topbar-link topbar-ico" id="link-recent" title="最近浏览">👁️ <span data-i18n="recent">最近浏览</span></a>
             <a href="cart.html" class="topbar-link topbar-ico" title="采购车">🛒 <span data-i18n="cart">采购车</span> <span class="cart-badge my_cart_count" id="cart-count">0</span></a>
-            <div class="user-menu" id="user-menu">
+            <a href="/login.html" class="topbar-link buyer-login" id="buyer-login">请登录</a>
+            <span class="buyer-auth-status" id="buyer-auth-status" role="status" hidden></span>
+            <button type="button" class="buyer-auth-retry" id="buyer-auth-retry" hidden>重试</button>
+            <div class="user-menu" id="user-menu" hidden>
                 <button type="button" class="user-trigger" id="user-trigger" aria-haspopup="menu" aria-controls="user-dropdown" aria-expanded="false" title="账户">
                     <span class="user-av">👤</span>
                 </button>

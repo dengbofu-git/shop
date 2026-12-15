@@ -6,21 +6,21 @@ import json
 from datetime import timedelta
 
 from django.conf import settings
-from django.db import DatabaseError, InterfaceError, connections, transaction
+from django.db import DEFAULT_DB_ALIAS, DatabaseError, InterfaceError, connections, transaction
 from django.utils import timezone
 
 from users.models import UserProfile
 from ai_storage.models import BuyerMemory
 
+from . import context_cache
+from .context_cache import HISTORY_CHARS, HISTORY_HOURS, HISTORY_TURNS
 from .contracts import Preferences, RequiredConditions, QueryConditions
-from .models import SupportConversation, SupportTurn
+from .models import SupportConversation, SupportTask, SupportTurn
 from .pii import redact
 from .bundle_references import compact_bundle_references
 
 
-HISTORY_HOURS = 24
-HISTORY_TURNS = 6
-HISTORY_CHARS = 6000
+HISTORY_WINDOW = timedelta(hours=HISTORY_HOURS)
 
 
 def recommendation_basis(response):
@@ -80,11 +80,85 @@ def saved_preferences(user):
             raise PreferenceStorageUnavailable(configuration) from exc
 
 
-def recent_context(conversation):
+def _require_history_revision(conversations, conversation, revision):
+    if not conversations.filter(pk=conversation.pk, revision=revision).exists():
+        raise ConversationConflict('会话已更新，请重新读取后再提交')
+
+
+def _project_recent_turns(turns):
+    # A row may cross the window while the database or projection is running.
+    now = timezone.now()
+    while True:
+        turns = [turn for turn in turns if turn.created_at >= now - HISTORY_WINDOW]
+        history = context_from_turns(turns)
+        now = timezone.now()
+        if not history:
+            # A nonempty snapshot may exceed the character budget. Do not
+            # memoize that distinction as a genuinely empty time window.
+            if turns and turns[0].created_at < now - HISTORY_WINDOW:
+                continue
+            return history, None if turns else now + context_cache.EMPTY_TTL
+        retained = turns[:len(history)]
+        expires = min(turn.created_at for turn in retained) + HISTORY_WINDOW
+        if expires >= now:
+            return history, min(expires, now + context_cache.MAX_TTL)
+
+
+def recent_context(conversation, *, expected_revision=None):
+    """Read owned recent history; a request may pin its authorized revision."""
     if conversation is None:
         return []
-    turns = conversation.turns.filter(created_at__gte=timezone.now() - timedelta(hours=HISTORY_HOURS)).order_by('-sequence')[:HISTORY_TURNS]
-    return context_from_turns(turns)
+    database = conversation._state.db or DEFAULT_DB_ALIAS
+    conversations = SupportConversation.objects.using(database).filter(user_id=conversation.user_id)
+    revision = expected_revision
+    if revision is None:
+        # Local callers historically read the latest even with an older
+        # Django object; an MCP grant instead pins its authorized revision.
+        revision = conversations.filter(pk=conversation.pk).values_list('revision', flat=True).first()
+        if revision is None:
+            raise ConversationConflict('咨询已删除，请开始新对话')
+    scope = (conversation.user_id, conversation.pk, revision)
+    connection = connections[database]
+    use_cache = connection.get_autocommit() and not connection.in_atomic_block
+    if use_cache:
+        hit = context_cache.read(*scope, timezone.now())
+        if hit is not None:
+            history, expires = hit
+            _require_history_revision(conversations, conversation, revision)
+            if timezone.now() < expires:
+                return history
+
+    # The join binds the rows and expected revision to the same DB snapshot.
+    # A concurrent commit can make this query empty, so recheck even on zero rows.
+    turns = list(SupportTurn.objects.using(database).filter(
+        conversation_id=conversation.pk, user_id=conversation.user_id,
+        conversation__user_id=conversation.user_id, conversation__revision=revision,
+        sequence__lte=revision, created_at__gte=timezone.now() - HISTORY_WINDOW,
+    ).only('user_text', 'answer', 'intent', 'response', 'created_at').order_by('-sequence')[:HISTORY_TURNS])
+    history, expires = _project_recent_turns(turns)
+    _require_history_revision(conversations, conversation, revision)
+    if use_cache and expires is not None and expires > timezone.now():
+        context_cache.write(*scope, history, expires)
+        if timezone.now() >= expires:
+            history, _ = _project_recent_turns(turns)
+    return history
+
+
+def _recommendation_task_id(turn):
+    """Owned committed result identity, for application binding rather than prompts."""
+    if turn.response.get('compliance_blocked'):
+        return None
+    from .semantic_planning import DialogueState
+    try:
+        state = DialogueState.model_validate(turn.response.get('dialogue_state') or {})
+    except ValueError:
+        return None
+    if state.version != '2.0' or state.task != 'recommendation' or state.task_id is None:
+        return None
+    if SupportTask.objects.filter(pk=state.task_id, conversation_id=turn.conversation_id,
+                                  conversation__user_id=turn.user_id).exists():
+        return state.task_id
+    return None
 
 
 def context_from_turns(turns):
@@ -99,13 +173,29 @@ def context_from_turns(turns):
         answer = redact(turn.answer)[:1500]
         item = {'turn_id': 'turn-{}'.format(turn.pk), 'user_text': text,
                 'assistant_text': answer, 'intent': turn.intent}
+        domains = []
+        if not turn.response.get('compliance_blocked'):
+            order_result = turn.response.get('order_result') or {}
+            if order_result.get('status') == 'success' and order_result.get('orders'):
+                domains.append('orders')
+            if (turn.response.get('recommendations') or turn.response.get('recommendation_bundles')
+                    or turn.response.get('explained_products')):
+                domains.append('products')
+            if turn.response.get('knowledge_sources') or 'question_answering' in turn.response.get('intents', []):
+                domains.append('knowledge')
+            for action in turn.response.get('actions') or []:
+                domain = {'buyer_orders': 'orders', 'buyer_products': 'products'}.get(action.get('target'))
+                if domain and domain not in domains:
+                    domains.append(domain)
+        item['result_domains'] = domains
         # These annotations originate in a committed application result, not a
         # model-authored context list. Bind the interpretation to this exact turn.
         purchase = (turn.response.get('product_intent') or
                     (turn.response.get('dialogue_state') or {}).get('purchase') or {})
         scope_evidence = [{key: evidence[key] for key in ('field', 'value', 'quote', 'context_turn_id')}
             for evidence in purchase.get('evidence', [])
-            if evidence.get('context_turn_id') and evidence.get('source') == 'CURRENT'
+            if evidence.get('context_turn_id') and (evidence.get('source') == 'CURRENT' or
+                (evidence.get('source') == 'CONTEXT' and evidence.get('source_id') == item['turn_id']))
             and evidence.get('field') == 'required.price_basis' and evidence.get('value') in ('unit', 'total')
             and evidence.get('quote') == text][:1]
         if scope_evidence:
@@ -167,6 +257,11 @@ def context_from_turns(turns):
         if bundle_refs:
             item['recommendation_bundles'] = bundle_refs
             item['primary_bundle_id'] = turn.response.get('primary_bundle_id') or bundle_refs[0]['bundle_id']
+        if item.get('product_references') or bundle_refs:
+            task_id = _recommendation_task_id(turn)
+            if task_id:
+                # This trusted marker is stripped by the model-context projection.
+                item['recommendation_task_id'] = task_id
         size = len(json.dumps(item, ensure_ascii=False)) + (2 if result else 0)
         # A long grouped reply must not evict the entire newest turn. Prefer
         # product identity references over verbose historical assistant prose.
@@ -180,6 +275,9 @@ def context_from_turns(turns):
             while size > remaining and item.get('recommendation_bundles'):
                 item['recommendation_bundles'].pop()
                 size = len(json.dumps(item, ensure_ascii=False))
+        if not item.get('product_references') and not item.get('recommendation_bundles'):
+            item.pop('recommendation_task_id', None)
+            size = len(json.dumps(item, ensure_ascii=False)) + (2 if result else 0)
         if size > remaining:
             break
         remaining -= size
@@ -235,7 +333,9 @@ def replay(user, request_id, request_hash):
 
 @transaction.atomic
 def commit_turn(user, conversation, revision, request_id, request_hash, message, response, order_id=None,
-                order_page=None, profile_source_at=None):
+                order_page=None, task_context=None, profile_source_at=None):
+    from .streaming import checkpoint
+    checkpoint()
     # Serialize only the short commit, including retries of a first/new conversation.
     UserProfile.objects.select_for_update().get(pk=user.pk)
     existing = replay(user, request_id, request_hash)
@@ -251,22 +351,34 @@ def commit_turn(user, conversation, revision, request_id, request_hash, message,
             raise ConversationConflict('会话已更新，请重新读取后再提交')
     current.revision += 1
     fields = ['revision', 'updated_at']
+    if response.get('compliance_blocked'):
+        order_id = order_page = None
     if order_id is not None:
         from .order_queries import binding_for_commit
         current.active_order_id = binding_for_commit(user.pk, order_id)
         current.active_order_at = timezone.now() if current.active_order_id else None
         fields += ['active_order_id', 'active_order_at']
     current.save(update_fields=fields)
-    from .pii import redact_value
-    result = dict(redact_value(response), conversation_id=str(current.pk), revision=current.revision, request_id=str(request_id))
+    from .task_projection import redact_response_for_storage
+    result = dict(redact_response_for_storage(response), conversation_id=str(current.pk),
+                  revision=current.revision, request_id=str(request_id))
+    if order_page is not None:
+        result['order_display_boundary'] = 'replace' if order_page.get('ids') else 'invalidate'
     turn = SupportTurn.objects.create(conversation=current, user=user, request_id=request_id, request_hash=request_hash,
                                sequence=current.revision, user_text=redact(message), answer=result['answer'],
                                intent=result['intent'], response=result)
+    if getattr(settings, 'SUPPORT_TASK_STATE_ENABLED', False):
+        from .task_repository import commit_task
+        commit_task(user, current, turn, result, task_context)
+        turn.response = result
+        turn.save(update_fields=['response'])
     # Durable same-database outbox; extraction happens only after this commits.
+    # This is separate from the independent recommendation task state above.
     if getattr(settings, 'SUPPORT_AUTO_PROFILE_ENABLED', False):
         from ai_storage.profile_service import enqueue_chat
         enqueue_chat(turn, source_at=profile_source_at)
     if order_page is not None:
         from .order_page import publish
         transaction.on_commit(lambda: publish(user.pk, current.pk, current.revision, order_page))
+    checkpoint()
     return result

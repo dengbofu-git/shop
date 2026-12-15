@@ -1,10 +1,10 @@
 schemaVersion: '0.1'
 id: CAP-AI-003
 moduleId: MOD-AI
-name: 买家通过 AI 客服查询本人订单
-specVersion: 0.3.0
-documentStatus: business-rules-accepted-design-pending
-designVersion: 0.3.0
+name: 买家精准订单查询与业务导航
+specVersion: 0.4.0
+documentStatus: implementation-recorded
+designVersion: 0.4.0
 owner: dengbofu
 technicalReviewer: null
 sourceFeatureIds:
@@ -25,7 +25,7 @@ clientParticipation:
     status: involved
     pages:
     - buyer_support.html
-    responsibility: 提交本人订单问题、阅读状态、追问与处理错误。
+    responsibility: 提交本人单笔／最多三笔日期摘要、序号追问，使用固定订单中心／商品采购入口并处理刷新与业务错误。
   merchant:
     status: not-involved
     reason: 此能力不提供商家订单查询或履约操作，商家职责归 CAP-MER-001。
@@ -56,6 +56,8 @@ traceability:
   - REQ-AI-003-07
   - REQ-AI-003-08
   - REQ-AI-003-09
+  - REQ-AI-003-10
+  - REQ-AI-003-11
   rules:
   - RULE-AI-003-01
   - RULE-AI-003-02
@@ -67,6 +69,9 @@ traceability:
   - RULE-AI-003-08
   - RULE-AI-003-09
   - RULE-AI-003-10
+  - RULE-AI-003-11
+  - RULE-AI-003-12
+  - RULE-AI-003-13
   acceptance: &id002
   - AC-AI-003-01
   - AC-AI-003-02
@@ -83,6 +88,14 @@ traceability:
   - AC-AI-003-13
   - AC-AI-003-14
   - AC-AI-003-15
+  - AC-AI-003-16
+  - AC-AI-003-17
+  - AC-AI-003-18
+  - AC-AI-003-19
+  - AC-AI-003-20
+  - AC-AI-003-21
+  - AC-AI-003-22
+  - AC-AI-003-23
 openQuestions:
 - Q-011
 - Q-013
@@ -92,23 +105,23 @@ resolvedQuestionsForThisCapability:
 - Q-003
 - Q-012
 deliveryReadiness:
-  scope: 本版本剩余技术设计及完整AC验收；不作为来源阶段门禁或阻断无关维护
-  result: pending-design-and-verification
+  scope: 精准查询与导航已授权实施，完整技术验证、受控清理及目标环境启用待本轮证据；不阻断无关维护
+  result: pending-verification-and-activation
   blockingQuestions:
   - Q-011
   - Q-013
   missingArtifacts:
   - technical-contract-review
-  - private-result-mapping-design
-  - new-ac-execution-plan
-  reason: 业务规则确认不替代技术设计、数据保留和新AC验收
+  - focused-query-ac-evidence
+  - scoped-chat-cleanup-and-activation-receipt
+  reason: 实施授权不自动表示新AC通过、旧助手已清理或目标环境已启用；其余数据保留策略仍独立
 designAssessment:
-  status: technical-review-pending
+  status: implementation-authorized-verification-pending
   implementationStatus: partial
   runtimeVerified: false
   pendingReviews:
-  - private-result-mapping-storage
-  - partial-turn-compatibility
+  - focused-query-and-navigation-integration
+  - cutover-drain-and-data-protection
   - retention-and-access
 designTraceability:
   apiContract:
@@ -120,12 +133,17 @@ designTraceability:
     - REQ-AI-003-02
     - REQ-AI-003-05
     - REQ-AI-003-08
+    - REQ-AI-003-10
+    - REQ-AI-003-11
     acceptance:
     - AC-AI-003-03
     - AC-AI-003-07
     - AC-AI-003-11
     - AC-AI-003-14
     - AC-AI-003-15
+    - AC-AI-003-16
+    - AC-AI-003-21
+    - AC-AI-003-23
   screenSpec:
     requirements:
     - REQ-AI-003-02
@@ -134,6 +152,8 @@ designTraceability:
     - REQ-AI-003-06
     - REQ-AI-003-07
     - REQ-AI-003-08
+    - REQ-AI-003-10
+    - REQ-AI-003-11
     acceptance:
     - AC-AI-003-01
     - AC-AI-003-04
@@ -146,6 +166,10 @@ designTraceability:
     - AC-AI-003-13
     - AC-AI-003-14
     - AC-AI-003-15
+    - AC-AI-003-16
+    - AC-AI-003-17
+    - AC-AI-003-21
+    - AC-AI-003-23
 approvals:
 - type: business-rule-change
   by: user
@@ -160,6 +184,19 @@ approvals:
   - technical-acceptance
   - deployment
   - release
+- type: implementation-scope
+  by: user
+  date: '2026-11-05'
+  scope:
+  - 单轮一个订单查询；明确一笔、recent或创建日期范围最多三笔
+  - 有限navigation／actions；完整浏览进入订单中心或商品采购，取消业务分页
+  - 新契约门槛、状态延续及受控旧助手清理边界
+  source: 用户批准focused-query-navigation-design.md 0.2.0并要求实现
+  record: docs/sdd/modules/ai-support/focused-query-navigation-design.md
+  excludes:
+  - 自动推导技术验收通过
+  - 自动推导清理完成或运行已启用
+  - Git提交推送及生产发布
 evidenceManifests: []
 discoveryEvidence:
 - docs/sdd/evidence/2026-10-16-ai-003-discovery/baseline-manifest.json
@@ -167,10 +204,10 @@ discoveryEvidence:
 - docs/sdd/evidence/2026-10-16-ai-003-discovery/probes-manifest.json
 businessDecisions:
   confirmedBy: user
-  confirmedOn: '2026-10-23'
-  record: docs/sdd/rule-review.md
-  scope: 执行已审查R01—R11；本能力涉及依赖、部分成功和序号追问；不代填技术验收或发布批准
-  superseded: 已替换旧偏好异常整轮503及混合订单不可见整轮404规则，不另存旧规格
+  confirmedOn: '2026-11-05'
+  record: docs/sdd/modules/ai-support/focused-query-navigation-design.md
+  scope: 保留R01/R02/R09依赖、部分完成及私有序号；新批准精准查询、有限导航、无旧协议转换及受控旧助手清理；技术验收与启用独立登记
+  superseded: 替代all每页20笔、page与日期默认all；不改历史证据，不改变旧偏好／混合不可见规则已被替代的决定
 existingAssets:
 - support_ai/conversation_history.py
 - support_ai/context.py
@@ -181,18 +218,19 @@ existingAssets:
 - client/templates/buyer_support.html
 - client/static/js/buyer-support.js
 implementationObservation:
-  date: '2026-10-30'
+  date: '2026-11-05'
   report: docs/sdd/product/current-state.md
   assets:
   - support_ai/order_page.py
   - support_ai/test_order_page.py
   - 受控本人订单工具与明确订单404
-  - recent3／all20每页及上海时区包含首尾日期筛选
+  - 精准单笔／recent最多三笔和上海首尾日期筛选按本轮目标实施
+  - navigation／show_navigation及两个固定页面入口、新契约与助手专属清理边界
   - 只读状态解释及有限历史投影
   - 按需偏好读取、独立任务继续及completion_status源码已存在
   gaps:
-  - R01/R02完整契约、页面兼容及全部AC仍须整体验收
-  - Redis映射已有隔离验证，运行启用和真实浏览器交互未执行
+  - 完整AC及认证后浏览器视觉／窄屏仍待专项验收，自动化与接口覆盖见本轮证据
+  - 旧助手清理与本机启用已分别登记；非生产发布
   - Q-013除本页映射外的持久数据保留策略仍开放
   verificationStatus: partial-evidence
 legacyStage: SPEC_REVIEW
@@ -200,5 +238,8 @@ assessment:
   specStatus: rules-accepted
   implementationStatus: partial
   verificationStatus: partial-evidence
-  deploymentStatus: unverified
-  scope: R01/R02/R09已补当前源码和定向隔离证据；完整AC、实机反馈与启用未验收，见2026-10-30-rule-implementation/verification.md
+  deploymentStatus: local-recorded
+  scope: 2026-11-05本机已实施启用，阶段集成及真实接口见本轮证据；完整浏览器AC仍待专项验收
+
+currentEvidence: docs/sdd/evidence/2026-11-05-focused-navigation/verification.md
+activationEvidence: docs/sdd/evidence/2026-11-05-focused-navigation/activation.md

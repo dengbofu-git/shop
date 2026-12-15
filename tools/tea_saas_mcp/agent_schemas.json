@@ -1022,7 +1022,7 @@
     }
   },
   "get_order_status": {
-    "description": "Read bound buyer orders with trusted current-turn constraints; no private IDs in result.",
+    "description": "Read one bound buyer order, or at most three recent orders filtered by creation date. No pagination or all selector; no private IDs in result.",
     "input": {
       "$defs": {
         "OrderCreatedDate": {
@@ -1082,15 +1082,6 @@
             },
             "filters": {
               "$ref": "#/$defs/OrderFilters"
-            },
-            "page": {
-              "default": "first",
-              "enum": [
-                "first",
-                "next"
-              ],
-              "title": "Page",
-              "type": "string"
             }
           },
           "title": "OrderQuery",
@@ -1105,7 +1096,6 @@
                 "recent",
                 "selected",
                 "explicit",
-                "all",
                 "position"
               ],
               "title": "Type",
@@ -1127,7 +1117,7 @@
             "position": {
               "anyOf": [
                 {
-                  "maximum": 20,
+                  "maximum": 3,
                   "minimum": 1,
                   "type": "integer"
                 },
@@ -1312,15 +1302,6 @@
             },
             "filters": {
               "$ref": "#/$defs/OrderFilters"
-            },
-            "page": {
-              "default": "first",
-              "enum": [
-                "first",
-                "next"
-              ],
-              "title": "Page",
-              "type": "string"
             }
           },
           "title": "OrderQuery",
@@ -1335,7 +1316,6 @@
                 "recent",
                 "selected",
                 "explicit",
-                "all",
                 "position"
               ],
               "title": "Type",
@@ -1357,7 +1337,7 @@
             "position": {
               "anyOf": [
                 {
-                  "maximum": 20,
+                  "maximum": 3,
                   "minimum": 1,
                   "type": "integer"
                 },
@@ -1715,6 +1695,7 @@
                 "question_answering",
                 "product_details",
                 "after_sales",
+                "navigation",
                 "clarification",
                 "greeting",
                 "system_help"
@@ -1808,6 +1789,28 @@
                 }
               ],
               "default": null
+            },
+            "navigation_target": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "buyer_orders",
+                    "buyer_products"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Navigation Target"
+            },
+            "clarification_question": {
+              "default": "",
+              "maxLength": 240,
+              "title": "Clarification Question",
+              "type": "string"
             },
             "reference_turn_id": {
               "anyOf": [

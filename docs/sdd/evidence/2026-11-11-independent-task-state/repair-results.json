@@ -1,0 +1,866 @@
+{
+  "scenario": "synthetic HTTP/MCP end-to-end",
+  "conversation_id": "4009c403-9e63-4fe9-86ac-a4c46b215cdc",
+  "natural_language_turns": 12,
+  "selection_turns": 2,
+  "passed": 14,
+  "task_ids": {
+    "oolong": "8ac1822e-bf12-4a48-9690-3f3ac0355d5b",
+    "green": "d37cd9db-158f-4968-a4c1-3b6fd51b0497",
+    "oolong_new": "7a8c0cf9-3a85-4ae2-8740-6af2c0597139"
+  },
+  "failures": [],
+  "conservative_run_model_allowance_used": 30,
+  "successful_case_model_calls": 13,
+  "first_attempt_failures_preserved": [
+    "approximate budget extra floor at D2",
+    "task rerun action conflict at D9"
+  ],
+  "mode": "phased repair and retest, not a single failure-free run",
+  "task_rows": [
+    {
+      "id": "8ac1822e-bf12-4a48-9690-3f3ac0355d5b",
+      "title": "乌龙茶推荐 · 总预算¥450.00",
+      "revision": 4,
+      "status": "cancelled"
+    },
+    {
+      "id": "d37cd9db-158f-4968-a4c1-3b6fd51b0497",
+      "title": "绿茶推荐 · 总预算¥300.00",
+      "revision": 3,
+      "status": "cancelled"
+    },
+    {
+      "id": "7a8c0cf9-3a85-4ae2-8740-6af2c0597139",
+      "title": "乌龙茶推荐 · 总预算¥700.00",
+      "revision": 1,
+      "status": "completed"
+    }
+  ],
+  "rerun_sequence": 14,
+  "verified_sources_outside_recent_six": [
+    {
+      "field": "required.categories",
+      "source_sequence": 1,
+      "source_turn_id": 3
+    },
+    {
+      "field": "required.budget_max",
+      "source_sequence": 5,
+      "source_turn_id": 7
+    },
+    {
+      "field": "required.currency",
+      "source_sequence": 5,
+      "source_turn_id": 7
+    },
+    {
+      "field": "required.price_basis",
+      "source_sequence": 5,
+      "source_turn_id": 7
+    }
+  ],
+  "all_saved_traces_canonical": true,
+  "source_hashes": {
+    "support_ai/semantic_planning.py": "13e8c364e724d848a0bf472dd3616f40a2b25187c120ebdd25fa2f75c6ea081c",
+    "support_ai/task_binding.py": "ed6f054d14cf27de6f944de488dfc9dfdf2234c99c8858db65a02b2a32e0ca0a",
+    "support_ai/initial_purchase.py": "fe1bd6abd559df0db1f6ee932e265d5f2f0e25faa8823e1b0a07f0ec6cf5113b",
+    "support_ai/context.py": "16d0411dd815ac4ab2c513b1ac42d9978e4bee56c8625d65db4f3149095a3ac8",
+    "support_ai/task_repository.py": "6d625f074857f3d4be7b52e314252c032e87b959354213d084d61ad5bb27930e",
+    "support_ai/task_projection.py": "27780bb3595e3b57504d6371b0a1edc4c011de588f989c1baacb7d4a347cd0e1",
+    "support_ai/model_context.py": "5ea9cddf7eb5a40beaa867cdf02ff5d9318febc785b78a52be3bf8c179ca02e5",
+    "support_ai/mcp_results.py": "27a28e130585e58097d3014a2c7ad459f90ce133fde49fdc7ea222ed8af1f38c",
+    "support_ai/grounding.py": "e55927721e3bf0d1ceda824071e90155b7432516ae091b78c9efcdcd40ec19f7",
+    "support_ai/retrieval.py": "48cbc35225fba9a1b2f4b6b8bdf141a281a7418e29fcb2be0e5f1be7ff2e3069",
+    "support_ai/retry_decision.py": "079705bb1dd0286a6f26eb447f4159f72971b39c8221b95e49dd231bbd581375",
+    "support_ai/tool_services.py": "9ace336813649d4ffb94d2c1e8c37c9d91f4586b75b2436744a87556c8028cca",
+    "support_ai/workflow.py": "60f9dd413918687be1e20fb50f8d25771474576e518dcb5c1273782d36cd4b77",
+    "support_ai/planning.py": "b8ce5b42fcc60d804d924f1b28526ce48ba9cece955b91a76293148199ce1e76"
+  },
+  "cases": [
+    {
+      "step": "D1",
+      "question": "我想买些乌龙茶，大概600块，给我推荐一下。",
+      "seconds": 5.724,
+      "model_calls": 1,
+      "answer": "您说的人民币600，是每件商品的预算，还是整套商品的总预算？",
+      "trace_id": "02c09703ec3be1b3af38956a1e5def8f",
+      "task_summary": {
+        "title": "乌龙茶推荐 · 预算¥600.00（口径待确认）",
+        "revision": 1,
+        "status": "pending",
+        "id": "8ac1822e-bf12-4a48-9690-3f3ac0355d5b"
+      },
+      "tools": [
+        {
+          "id": "s1",
+          "tool": "recommend_products",
+          "status": "needs_clarification"
+        }
+      ],
+      "passed": true
+    },
+    {
+      "step": "D2",
+      "question": "总的，一套加起来。",
+      "seconds": 2.022,
+      "model_calls": 1,
+      "answer": "这套搭配有2款乌龙茶，共7件，商品合计¥596.00。比预算少¥4.00。\n下方件数是按预算和可售库存给出的建议，您也可以告诉我希望购买的数量。\n另外还有2套搭配，可在下方切换比较商品和数量。\n商品合计不含运费、税费，价格及可购买状态以下单校验为准。",
+      "trace_id": "3d1011361feaf9e0d2fecf59b344fbb6",
+      "task_summary": {
+        "title": "乌龙茶推荐 · 总预算¥600.00",
+        "revision": 2,
+        "status": "completed",
+        "id": "8ac1822e-bf12-4a48-9690-3f3ac0355d5b"
+      },
+      "tools": [
+        {
+          "id": "s1",
+          "tool": "recommend_bundle",
+          "status": "success"
+        }
+      ],
+      "passed": true
+    },
+    {
+      "step": "D3",
+      "question": "再单独选一套绿茶，总预算250元以内。",
+      "seconds": 2.856,
+      "model_calls": 1,
+      "answer": "这套搭配有2款绿茶，共3件，商品合计¥228.00。比预算少¥22.00。\n下方件数是按预算和可售库存给出的建议，您也可以告诉我希望购买的数量。\n另外还有2套搭配，可在下方切换比较商品和数量。\n商品合计不含运费、税费，价格及可购买状态以下单校验为准。",
+      "trace_id": "ca5861389a8f1cae4dad83647d533b36",
+      "task_summary": {
+        "title": "绿茶推荐 · 总预算¥250.00",
+        "revision": 1,
+        "status": "completed",
+        "id": "d37cd9db-158f-4968-a4c1-3b6fd51b0497"
+      },
+      "tools": [
+        {
+          "id": "s1",
+          "tool": "recommend_bundle",
+          "status": "success"
+        }
+      ],
+      "passed": true
+    },
+    {
+      "step": "D4",
+      "question": "先别推荐，介绍一下乌龙茶和绿茶的制作差别。",
+      "seconds": 13.74,
+      "model_calls": 3,
+      "answer": "• 绿茶制作先快速加热鲜叶使酶失活，随后可揉捻、整形并干燥，不进行红茶式有意通气氧化。\n来源：合成验收资料：绿茶工艺\n\n• 乌龙茶制作包括萎凋、摇青、部分通气氧化、杀青、揉捻或整形和干燥。\n来源：合成验收资料：乌龙茶工艺",
+      "trace_id": "841afd229c8de07f440e6da6e27823b9",
+      "task_summary": {
+        "title": "绿茶推荐 · 总预算¥250.00",
+        "revision": 1,
+        "status": "completed",
+        "id": "d37cd9db-158f-4968-a4c1-3b6fd51b0497"
+      },
+      "tools": [
+        {
+          "id": "s1",
+          "tool": "introduce_tea",
+          "status": "success"
+        }
+      ],
+      "passed": true
+    },
+    {
+      "step": "D5",
+      "question": "回到乌龙茶那套，整套预算调到450元，别改另一套。",
+      "seconds": 2.417,
+      "model_calls": 1,
+      "answer": "这套搭配有2款乌龙茶，共5件，商品合计¥420.00。比预算少¥30.00。\n下方件数是按预算和可售库存给出的建议，您也可以告诉我希望购买的数量。\n另外还有2套搭配，可在下方切换比较商品和数量。\n商品合计不含运费、税费，价格及可购买状态以下单校验为准。",
+      "trace_id": "b4ef64c5f52528002aa25e6131fa2b94",
+      "task_summary": {
+        "title": "乌龙茶推荐 · 总预算¥450.00",
+        "revision": 3,
+        "status": "completed",
+        "id": "8ac1822e-bf12-4a48-9690-3f3ac0355d5b"
+      },
+      "tools": [
+        {
+          "id": "s1",
+          "tool": "recommend_bundle",
+          "status": "success"
+        }
+      ],
+      "passed": true
+    },
+    {
+      "step": "D6",
+      "question": "这套里第二款为什么适合我？",
+      "seconds": 1.697,
+      "model_calls": 1,
+      "answer": "以下解释上一份商品列表的推荐依据（人民币 CNY 单价，已重新读取当前商品数据）：\n\n1. 【合成验收】岩韵乌龙 · 【合成验收】岩韵乌龙 100g · ¥108.00\n推荐依据：属于您要求的乌龙茶分类；当前上架且有可用库存；净含量100.00克，按当前单价折合约 ¥108.00/100克。\n商品信息：每件100.00克。\n这些依据限于已确认条件及商品当前数据；尚不能据此认定某款最适合您的口味。价格及库存以下单时为准。",
+      "trace_id": "b2f0c329a84dfeafc2ad697da105e4cd",
+      "task_summary": {
+        "title": "乌龙茶推荐 · 总预算¥450.00",
+        "revision": 3,
+        "status": "completed",
+        "id": "8ac1822e-bf12-4a48-9690-3f3ac0355d5b"
+      },
+      "tools": [
+        {
+          "id": "s1",
+          "tool": "explain_recommendations",
+          "status": "success"
+        }
+      ],
+      "passed": true
+    },
+    {
+      "step": "D7",
+      "question": "把乌龙茶那套改成500元，同时把绿茶那套改成300元。",
+      "seconds": 0.19,
+      "model_calls": 0,
+      "answer": "一次可以调整一项推荐，请先选择这次要处理哪一套。",
+      "trace_id": "a1b0b7fa4b8faa589bac618dfa0e9ff9",
+      "task_summary": {
+        "title": "乌龙茶推荐 · 总预算¥450.00",
+        "revision": 3,
+        "status": "completed",
+        "id": "8ac1822e-bf12-4a48-9690-3f3ac0355d5b"
+      },
+      "tools": [
+        {
+          "id": "s1",
+          "tool": "ask_clarification",
+          "status": "needs_clarification"
+        }
+      ],
+      "passed": true
+    },
+    {
+      "step": "D8",
+      "question": "先改绿茶那套，整套总预算改为300元。",
+      "seconds": 3.405,
+      "model_calls": 1,
+      "answer": "这套搭配有2款绿茶，共4件，商品合计¥280.00。比预算少¥20.00。\n下方件数是按预算和可售库存给出的建议，您也可以告诉我希望购买的数量。\n另外还有2套搭配，可在下方切换比较商品和数量。\n商品合计不含运费、税费，价格及可购买状态以下单校验为准。",
+      "trace_id": "1782b38c7a2f11985f424e2190fe0e9e",
+      "task_summary": {
+        "title": "绿茶推荐 · 总预算¥300.00",
+        "revision": 2,
+        "status": "completed",
+        "id": "d37cd9db-158f-4968-a4c1-3b6fd51b0497"
+      },
+      "tools": [
+        {
+          "id": "s1",
+          "tool": "recommend_bundle",
+          "status": "success"
+        }
+      ],
+      "passed": true
+    },
+    {
+      "step": "U1",
+      "question": "切换推荐任务",
+      "seconds": 0.167,
+      "model_calls": 0,
+      "answer": "已回到“乌龙茶推荐 · 总预算¥450.00”，您可以继续调整条件。",
+      "trace_id": "438f5ae30a24d189798bbcde1b6d5bdd",
+      "task_summary": {
+        "title": "乌龙茶推荐 · 总预算¥450.00",
+        "revision": 3,
+        "status": "completed",
+        "id": "8ac1822e-bf12-4a48-9690-3f3ac0355d5b"
+      },
+      "tools": [
+        {
+          "id": "s1",
+          "tool": "ask_clarification",
+          "status": "needs_clarification"
+        }
+      ],
+      "passed": true
+    },
+    {
+      "step": "U2",
+      "question": "切换推荐任务",
+      "seconds": 0.175,
+      "model_calls": 0,
+      "answer": "已回到“绿茶推荐 · 总预算¥300.00”，您可以继续调整条件。",
+      "trace_id": "4625477134d6d558700d4b48da5553bd",
+      "task_summary": {
+        "title": "绿茶推荐 · 总预算¥300.00",
+        "revision": 2,
+        "status": "completed",
+        "id": "d37cd9db-158f-4968-a4c1-3b6fd51b0497"
+      },
+      "tools": [
+        {
+          "id": "s1",
+          "tool": "ask_clarification",
+          "status": "needs_clarification"
+        }
+      ],
+      "passed": true
+    },
+    {
+      "step": "D9",
+      "question": "那就还是乌龙茶那套，按原来的要求再给一次。",
+      "seconds": 3.956,
+      "model_calls": 1,
+      "answer": "这套搭配有2款乌龙茶，共5件，商品合计¥420.00。比预算少¥30.00。\n下方件数是按预算和可售库存给出的建议，您也可以告诉我希望购买的数量。\n另外还有2套搭配，可在下方切换比较商品和数量。\n商品合计不含运费、税费，价格及可购买状态以下单校验为准。",
+      "trace_id": "97f05b5bb126e08bb2148ced3176380c",
+      "task_summary": {
+        "title": "乌龙茶推荐 · 总预算¥450.00",
+        "revision": 3,
+        "status": "completed",
+        "id": "8ac1822e-bf12-4a48-9690-3f3ac0355d5b"
+      },
+      "tools": [
+        {
+          "id": "s1",
+          "tool": "recommend_bundle",
+          "status": "success"
+        }
+      ],
+      "passed": true
+    },
+    {
+      "step": "D10",
+      "question": "取消绿茶那套，乌龙茶的留着。",
+      "seconds": 2.351,
+      "model_calls": 1,
+      "answer": "已取消“绿茶推荐 · 总预算¥300.00”。",
+      "trace_id": "9b88a0edda197bd703f209f4866aa84a",
+      "task_summary": {
+        "title": "乌龙茶推荐 · 总预算¥450.00",
+        "revision": 3,
+        "status": "completed",
+        "id": "8ac1822e-bf12-4a48-9690-3f3ac0355d5b"
+      },
+      "tools": [
+        {
+          "id": "s1",
+          "tool": "ask_clarification",
+          "status": "success"
+        }
+      ],
+      "passed": true
+    },
+    {
+      "step": "D11",
+      "question": "取消当前推荐。",
+      "seconds": 1.864,
+      "model_calls": 1,
+      "answer": "已取消“乌龙茶推荐 · 总预算¥450.00”。",
+      "trace_id": "a4bfd495ae27de920670df77780bcdf6",
+      "task_summary": null,
+      "tools": [
+        {
+          "id": "s1",
+          "tool": "ask_clarification",
+          "status": "success"
+        }
+      ],
+      "passed": true
+    },
+    {
+      "step": "D12",
+      "question": "重新推荐一套乌龙茶，总预算700元以内。",
+      "seconds": 2.135,
+      "model_calls": 1,
+      "answer": "这套搭配有2款乌龙茶，共8件，商品合计¥664.00。比预算少¥36.00。\n下方件数是按预算和可售库存给出的建议，您也可以告诉我希望购买的数量。\n另外还有2套搭配，可在下方切换比较商品和数量。\n商品合计不含运费、税费，价格及可购买状态以下单校验为准。",
+      "trace_id": "8e5bb772d591aea4b4b8b8c2fda58aac",
+      "task_summary": {
+        "title": "乌龙茶推荐 · 总预算¥700.00",
+        "revision": 1,
+        "status": "completed",
+        "id": "7a8c0cf9-3a85-4ae2-8740-6af2c0597139"
+      },
+      "tools": [
+        {
+          "id": "s1",
+          "tool": "recommend_bundle",
+          "status": "success"
+        }
+      ],
+      "passed": true
+    }
+  ],
+  "browser": {
+    "fixture_uuid": "e82310421eb74037b7cf848ae6ec5e7d",
+    "conversation_id": "4009c403-9e63-4fe9-86ac-a4c46b215cdc",
+    "passed": true,
+    "switches": 2,
+    "switch_model_calls": 0,
+    "task_revision_and_ttl_unchanged": true,
+    "explanation_sku_id": 2,
+    "trace_ids_valid": true,
+    "turns": [
+      {
+        "question": "切换推荐任务",
+        "response": {
+          "tasks": [
+            {
+              "id": "s1",
+              "tool": "ask_clarification",
+              "status": "needs_clarification"
+            }
+          ],
+          "answer": "已回到“乌龙茶推荐 · 总预算¥450.00”，您可以继续调整条件。",
+          "intent": "clarification",
+          "intents": [
+            "clarification"
+          ],
+          "revision": 11,
+          "trace_id": "91b1c133c5f4462500034e6eb4c8caa6",
+          "grounding": {
+            "knowledge": [],
+            "business_facts": {
+              "status": "not_applicable",
+              "protected_steps": [],
+              "rewrite_rejected": false
+            }
+          },
+          "task_plan": {
+            "steps": [
+              {
+                "id": "s1",
+                "tool": "ask_clarification",
+                "limit": 4,
+                "intent": "clarification",
+                "request": "切换推荐任务",
+                "tea_scope": [],
+                "depends_on": [],
+                "order_query": null,
+                "product_from": null,
+                "knowledge_from": null,
+                "recommendation": null,
+                "purchase_intent": null,
+                "navigation_target": null,
+                "reference_turn_id": null,
+                "reference_position": null,
+                "clarification_question": "已回到“乌龙茶推荐 · 总预算¥450.00”，您可以继续调整条件。",
+                "reference_bundle_position": null
+              }
+            ],
+            "source": "rules",
+            "output_order": [
+              "s1"
+            ]
+          },
+          "confidence": null,
+          "request_id": "fbc8d974-54a5-45ac-a056-612d09740fe7",
+          "diagnostics": [],
+          "memory_used": false,
+          "model_usage": {
+            "calls": 0,
+            "limits": {
+              "calls": 8,
+              "input_tokens": 65536,
+              "output_tokens": 8192
+            },
+            "stages": {},
+            "input_tokens": 0,
+            "stage_policy": {
+              "scope": {
+                "thinking": "disabled",
+                "max_tokens": 192
+              },
+              "rewrite": {
+                "thinking": "disabled",
+                "max_tokens": 512
+              },
+              "planning": {
+                "thinking": "disabled",
+                "max_tokens": 1400
+              },
+              "knowledge": {
+                "thinking": "disabled",
+                "max_tokens": 2400
+              },
+              "compliance": {
+                "thinking": "disabled",
+                "max_tokens": 512
+              },
+              "extraction": {
+                "thinking": "disabled",
+                "max_tokens": 1600
+              },
+              "verification": {
+                "thinking": "disabled",
+                "max_tokens": 768
+              }
+            },
+            "output_tokens": 0,
+            "rejected_calls": 0,
+            "unknown_usage_calls": 0,
+            "provider_overrun_calls": 0
+          },
+          "turn_action": "follow_up",
+          "pii_redacted": false,
+          "task_summary": {
+            "title": "乌龙茶推荐 · 总预算¥450.00",
+            "revision": 3,
+            "status": "completed",
+            "id": "8ac1822e-bf12-4a48-9690-3f3ac0355d5b"
+          },
+          "intent_source": "rules",
+          "task_directory": [
+            {
+              "title": "绿茶推荐 · 总预算¥300.00",
+              "revision": 2,
+              "status": "completed",
+              "id": "d37cd9db-158f-4968-a4c1-3b6fd51b0497"
+            },
+            {
+              "title": "乌龙茶推荐 · 总预算¥450.00",
+              "revision": 3,
+              "status": "completed",
+              "id": "8ac1822e-bf12-4a48-9690-3f3ac0355d5b"
+            }
+          ],
+          "conversation_id": "4009c403-9e63-4fe9-86ac-a4c46b215cdc",
+          "recommendations": [],
+          "completion_status": "complete",
+          "knowledge_sources": [],
+          "compliance_blocked": false,
+          "unmet_requirements": [],
+          "explained_categories": [],
+          "clarification_required": true,
+          "task_directory_truncated": false
+        }
+      },
+      {
+        "question": "切换推荐任务",
+        "response": {
+          "tasks": [
+            {
+              "id": "s1",
+              "tool": "ask_clarification",
+              "status": "needs_clarification"
+            }
+          ],
+          "answer": "已回到“绿茶推荐 · 总预算¥300.00”，您可以继续调整条件。",
+          "intent": "clarification",
+          "intents": [
+            "clarification"
+          ],
+          "revision": 12,
+          "trace_id": "9d057a2b2d8ada99dc806dff31fb1ed5",
+          "grounding": {
+            "knowledge": [],
+            "business_facts": {
+              "status": "not_applicable",
+              "protected_steps": [],
+              "rewrite_rejected": false
+            }
+          },
+          "task_plan": {
+            "steps": [
+              {
+                "id": "s1",
+                "tool": "ask_clarification",
+                "limit": 4,
+                "intent": "clarification",
+                "request": "切换推荐任务",
+                "tea_scope": [],
+                "depends_on": [],
+                "order_query": null,
+                "product_from": null,
+                "knowledge_from": null,
+                "recommendation": null,
+                "purchase_intent": null,
+                "navigation_target": null,
+                "reference_turn_id": null,
+                "reference_position": null,
+                "clarification_question": "已回到“绿茶推荐 · 总预算¥300.00”，您可以继续调整条件。",
+                "reference_bundle_position": null
+              }
+            ],
+            "source": "rules",
+            "output_order": [
+              "s1"
+            ]
+          },
+          "confidence": null,
+          "request_id": "31a5eb21-281b-4ef3-bad2-9d2f2247e8fa",
+          "diagnostics": [],
+          "memory_used": false,
+          "model_usage": {
+            "calls": 0,
+            "limits": {
+              "calls": 8,
+              "input_tokens": 65536,
+              "output_tokens": 8192
+            },
+            "stages": {},
+            "input_tokens": 0,
+            "stage_policy": {
+              "scope": {
+                "thinking": "disabled",
+                "max_tokens": 192
+              },
+              "rewrite": {
+                "thinking": "disabled",
+                "max_tokens": 512
+              },
+              "planning": {
+                "thinking": "disabled",
+                "max_tokens": 1400
+              },
+              "knowledge": {
+                "thinking": "disabled",
+                "max_tokens": 2400
+              },
+              "compliance": {
+                "thinking": "disabled",
+                "max_tokens": 512
+              },
+              "extraction": {
+                "thinking": "disabled",
+                "max_tokens": 1600
+              },
+              "verification": {
+                "thinking": "disabled",
+                "max_tokens": 768
+              }
+            },
+            "output_tokens": 0,
+            "rejected_calls": 0,
+            "unknown_usage_calls": 0,
+            "provider_overrun_calls": 0
+          },
+          "turn_action": "follow_up",
+          "pii_redacted": false,
+          "task_summary": {
+            "title": "绿茶推荐 · 总预算¥300.00",
+            "revision": 2,
+            "status": "completed",
+            "id": "d37cd9db-158f-4968-a4c1-3b6fd51b0497"
+          },
+          "intent_source": "rules",
+          "task_directory": [
+            {
+              "title": "绿茶推荐 · 总预算¥300.00",
+              "revision": 2,
+              "status": "completed",
+              "id": "d37cd9db-158f-4968-a4c1-3b6fd51b0497"
+            },
+            {
+              "title": "乌龙茶推荐 · 总预算¥450.00",
+              "revision": 3,
+              "status": "completed",
+              "id": "8ac1822e-bf12-4a48-9690-3f3ac0355d5b"
+            }
+          ],
+          "conversation_id": "4009c403-9e63-4fe9-86ac-a4c46b215cdc",
+          "recommendations": [],
+          "completion_status": "complete",
+          "knowledge_sources": [],
+          "compliance_blocked": false,
+          "unmet_requirements": [],
+          "explained_categories": [],
+          "clarification_required": true,
+          "task_directory_truncated": false
+        }
+      },
+      {
+        "question": "这套里第二款为什么适合我？",
+        "response": {
+          "tasks": [
+            {
+              "id": "s1",
+              "tool": "explain_recommendations",
+              "status": "success"
+            }
+          ],
+          "answer": "以下解释上一份商品列表的推荐依据（人民币 CNY 单价，已重新读取当前商品数据）：\n\n1. 【合成验收】翠岭毛峰 · 【合成验收】翠岭毛峰 100g · ¥88.00\n推荐依据：属于您要求的绿茶分类；当前上架且有可用库存；净含量100.00克，按当前单价折合约 ¥88.00/100克。\n商品信息：每件100.00克。\n这些依据限于已确认条件及商品当前数据；尚不能据此认定某款最适合您的口味。价格及库存以下单时为准。",
+          "intent": "recommendation_explanation",
+          "intents": [
+            "recommendation_explanation"
+          ],
+          "revision": 13,
+          "trace_id": "89e4b5a5c3ee99746e7b21664018db3c",
+          "grounding": {
+            "knowledge": [],
+            "business_facts": {
+              "status": "preserved",
+              "protected_steps": [
+                "s1"
+              ],
+              "rewrite_rejected": false
+            }
+          },
+          "task_plan": {
+            "steps": [
+              {
+                "id": "s1",
+                "tool": "explain_recommendations",
+                "limit": 4,
+                "intent": "recommendation_explanation",
+                "request": "这套里第二款为什么适合我？",
+                "tea_scope": [],
+                "depends_on": [],
+                "order_query": null,
+                "product_from": null,
+                "knowledge_from": null,
+                "recommendation": null,
+                "purchase_intent": null,
+                "navigation_target": null,
+                "reference_turn_id": "turn-10",
+                "reference_position": 2,
+                "clarification_question": "",
+                "reference_bundle_position": 1
+              }
+            ],
+            "source": "model",
+            "output_order": [
+              "s1"
+            ]
+          },
+          "confidence": null,
+          "request_id": "67eb428c-bae3-4ba4-a8ad-637b65e43cbd",
+          "diagnostics": [],
+          "memory_used": false,
+          "model_usage": {
+            "calls": 1,
+            "limits": {
+              "calls": 8,
+              "input_tokens": 65536,
+              "output_tokens": 8192
+            },
+            "stages": {
+              "planning": 1
+            },
+            "input_tokens": 6592,
+            "stage_policy": {
+              "scope": {
+                "thinking": "disabled",
+                "max_tokens": 192
+              },
+              "rewrite": {
+                "thinking": "disabled",
+                "max_tokens": 512
+              },
+              "planning": {
+                "thinking": "disabled",
+                "max_tokens": 1400
+              },
+              "knowledge": {
+                "thinking": "disabled",
+                "max_tokens": 2400
+              },
+              "compliance": {
+                "thinking": "disabled",
+                "max_tokens": 512
+              },
+              "extraction": {
+                "thinking": "disabled",
+                "max_tokens": 1600
+              },
+              "verification": {
+                "thinking": "disabled",
+                "max_tokens": 768
+              }
+            },
+            "output_tokens": 216,
+            "rejected_calls": 0,
+            "unknown_usage_calls": 0,
+            "provider_overrun_calls": 0
+          },
+          "turn_action": "follow_up",
+          "pii_redacted": false,
+          "task_summary": {
+            "title": "绿茶推荐 · 总预算¥300.00",
+            "revision": 2,
+            "status": "completed",
+            "id": "d37cd9db-158f-4968-a4c1-3b6fd51b0497"
+          },
+          "intent_source": "model",
+          "task_directory": [
+            {
+              "title": "绿茶推荐 · 总预算¥300.00",
+              "revision": 2,
+              "status": "completed",
+              "id": "d37cd9db-158f-4968-a4c1-3b6fd51b0497"
+            },
+            {
+              "title": "乌龙茶推荐 · 总预算¥450.00",
+              "revision": 3,
+              "status": "completed",
+              "id": "8ac1822e-bf12-4a48-9690-3f3ac0355d5b"
+            }
+          ],
+          "conversation_id": "4009c403-9e63-4fe9-86ac-a4c46b215cdc",
+          "recommendations": [],
+          "completion_status": "complete",
+          "knowledge_sources": [],
+          "compliance_blocked": false,
+          "explained_products": [
+            {
+              "name": "【合成验收】翠岭毛峰 100g",
+              "brand": "合成验收",
+              "facts": {
+                "口感": "鲜爽",
+                "净含量（克）": "100.00"
+              },
+              "price": "88.00",
+              "sku_id": 2,
+              "reasons": [
+                "当前上架且有可用库存"
+              ],
+              "category": "绿茶",
+              "currency": "CNY",
+              "image_url": "/v1/goods/sku/2/image",
+              "detail_url": "/product_details.html?skuid=2",
+              "product_name": "【合成验收】翠岭毛峰",
+              "available_stock": 120
+            }
+          ],
+          "explanation_status": "success",
+          "unmet_requirements": [],
+          "explained_categories": [],
+          "recommendation_basis": {
+            "excluded": {
+              "brands": [],
+              "keywords": [],
+              "categories": []
+            },
+            "required": {
+              "brands": [],
+              "currency": "CNY",
+              "keywords": [],
+              "price_max": null,
+              "price_min": null,
+              "budget_max": "300.00",
+              "budget_min": null,
+              "categories": [
+                "绿茶"
+              ],
+              "budget_mode": null,
+              "composition": "unspecified",
+              "price_basis": "total",
+              "distinct_count": null,
+              "quantity_policy": "automatic",
+              "quantity_per_product": null
+            },
+            "preferred": {
+              "brands": [],
+              "keywords": [],
+              "categories": []
+            }
+          },
+          "unavailable_products": [],
+          "clarification_required": false,
+          "task_directory_truncated": false,
+          "recommendation_references": [
+            {
+              "name": "【合成验收】翠岭毛峰 100g",
+              "sku_id": 2,
+              "category": "绿茶",
+              "position": 2,
+              "quantity": 2,
+              "product_name": "【合成验收】翠岭毛峰"
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

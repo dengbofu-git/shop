@@ -11,13 +11,14 @@ class Node {
     addEventListener(k,fn){this.events[k]=fn;}
     closest(){return null;}
 }
-async function setup(mode='create',fetcher,search='?settlement_type=1&address_id=1&sku_id=8&buy_count=2&order_id=example'){
+async function setup(mode='create',fetcher,search='?settlement_type=1&address_id=1&sku_id=8&buy_count=2&order_id=example',confirmed=false){
     const nodes=Object.fromEntries(['pay_now','total_amount','order_id','clock'].map(k=>[k,new Node()]));
     let signedIn=true;const calls=[],intervals=[],events={};
     const win={document:{body:{dataset:{reservationMode:mode}},getElementById:k=>nodes[k],createElement:()=>new Node(),querySelector:()=>nodes.clock},
         AuthStorage:{getToken:()=>signedIn?'synthetic':null,getUser:()=>signedIn?'buyer':null},
         crypto:{randomUUID:()=> 'stable-request-id-123456'},history:{replaceState:(_,__,url)=>{win.url=url;}},
         location:{search,pathname:'/payment.html'},
+        sessionStorage:{getItem:()=>confirmed?JSON.stringify({user:'buyer',query:new URLSearchParams(search).toString()}):null,removeItem:()=>{}},
         setInterval:fn=>{intervals.push(fn);return 1;},clearInterval:()=>{},addEventListener:(name,fn)=>{events[name]=fn;},
         fetch:async(url,options)=>{calls.push({url,options});return fetcher(url,options);}};
     mount(win);await flush();return {win,nodes,calls,intervals,events,signOut:()=>{signedIn=false;},click:()=>nodes.pay_now.events.click({preventDefault(){}})};
@@ -141,7 +142,7 @@ test('unpaid-order blockers offer recovery instead of repeatedly submitting chec
 });
 test('payment configuration failure stays visible and offers the order list without creating orders',async()=>{
     const app=await setup('pay',async()=>({ok:false,json:async()=>({code:503,error_code:'PAYMENT_NOT_CONFIGURED',error:'支付服务尚未完成收款方校验配置，请联系平台'})}));
-    assert.match(app.nodes.order_id.children[0].textContent,/支付服务尚未完成/);
+    assert.match(app.nodes.order_id.children[0].textContent,/稍后|客服/);
     assert.equal(app.nodes.pay_now.textContent,'返回我的订单');
     await app.click();
     assert.equal(app.win.location.href,'buyer_orders.html');
@@ -199,6 +200,34 @@ const savedCheckout=(extra={})=>({payment_mode:'combined',checkout_id:21,checkou
 const payment=(extra={})=>({payment_id:'pay-example',checkout_id:21,currency:'CNY',total_amount:'33.00',expires_at:future(),
     status:'pending',payment_exception:'',orders:merchantOrders(),pay_url:'https://example.invalid/combined',...extra});
 const preview=()=>ok({reservation_checkout_version:1,sku_list:[{price:999,count:1}]});
+
+test('confirmed direct purchase automatically saves and opens payment once',async()=>{
+    const app=await setup('create',async(url,opt)=>!opt.method?preview():url==='/v1/pays/checkout-payment'?ok(payment()):ok(savedCheckout()),
+        '?settlement_type=1&address_id=1&sku_id=8&buy_count=2&auto_pay=1&checkout_request_id=stable-request-id-123456',true);
+    await flush();
+    assert.equal(app.win.location.href,'https://example.invalid/combined');
+    assert.equal(app.calls.filter(c=>c.options.method==='POST'&&c.url==='/v1/orders/buyer').length,1);
+    assert.equal(app.calls.filter(c=>c.url==='/v1/pays/checkout-payment').length,1);
+    await app.click();assert.equal(app.calls.length,3);
+});
+
+test('confirmed cart purchase preserves the saved order when payment is unavailable',async()=>{
+    const app=await setup('create',async(url,opt)=>!opt.method?preview():url==='/v1/pays/checkout-payment'
+        ?{ok:false,json:async()=>({code:503,error_code:'PAYMENT_NOT_CONFIGURED',error:'收款方校验配置未完成'})}:ok(savedCheckout()),
+        '?settlement_type=0&address_id=1&auto_pay=1&checkout_request_id=stable-request-id-123456',true);
+    await flush();
+    const text=app.nodes.order_id.children[0].textContent;
+    assert.match(text,/稍后|客服/);assert.doesNotMatch(text,/校验|配置|收款方/);
+    assert.equal(app.win.location.href,undefined);
+    await app.click();assert.equal(app.win.location.href,'buyer_orders.html');
+    assert.equal(app.calls.filter(c=>c.url==='/v1/orders/buyer'&&c.options.method==='POST').length,1);
+});
+
+test('opening a payment URL without buyer confirmation does not create orders',async()=>{
+    const app=await setup('create',async()=>preview(),'?settlement_type=0&address_id=1&auto_pay=1');
+    await flush();assert.equal(app.calls.length,1);
+    assert.ok(app.calls.every(c=>!c.options.method));
+});
 
 test('combined action sends only checkout id and displays the server payment total before redirect',async()=>{
     const app=await setup('create',async(url,opt)=>!opt.method?preview():url==='/v1/pays/checkout-payment'?ok(payment()):ok(savedCheckout()));
@@ -277,7 +306,7 @@ test('payment failures show safe server errors and never retry order creation or
         const app=await setup('create',async(url,opt)=>!opt.method?preview():url==='/v1/pays/checkout-payment'
             ?{ok:false,json:async()=>({code:503,error_code,error:'支付暂不可用，请查看订单'})}:ok(savedCheckout()));
         await app.click();await app.click();
-        assert.match(app.nodes.order_id.children[0].textContent,/支付暂不可用/);
+        assert.match(app.nodes.order_id.children[0].textContent,/支付暂不可用|暂时无法使用支付宝/);
         assert.equal(app.win.location.href,undefined);
         await app.click();await app.click();assert.equal(app.win.location.href,'buyer_orders.html');
         assert.equal(app.calls.length,3);

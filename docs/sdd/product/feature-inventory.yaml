@@ -399,8 +399,8 @@ features:
   - support_ai/order_queries.py
   - support_ai/order_contracts.py
   - support_ai/order_dates.py
-  observation: owned-order-tool-recent3-all20-inclusive-date-source-observed
-  implementationGap: R01/R02已有依赖隔离与部分完成源码及局部证据；完整AC及R09结果位置映射仍待落实
+  observation: historical-20261030-owned-order-recent3-all20-source-snapshot
+  implementationGap: 当前以CAP-AI-003 0.4.0为准：精准单笔／三笔日期摘要、有限导航及新契约按2026-11-05授权实施；历史观察不代表当前分页规则，完整技术验证、旧助手清理及启用待本轮证据
 - id: FEAT-019
   name: Agent 设置模型发现检索状态及监控
   primaryCapability: CAP-AI-004

@@ -1,0 +1,119 @@
+{
+  "desktop": {
+    "draft": "保留测试草稿",
+    "oldBottomBar": false,
+    "optionsHidden": true,
+    "quickPromptsHidden": true,
+    "requests": {
+      "api_reads": [
+        {
+          "method": "GET",
+          "path": "/v1/support/preferences/"
+        },
+        {
+          "method": "GET",
+          "path": "/v1/support/conversations/44444444-4444-4444-8444-444444444444/?limit=20"
+        }
+      ],
+      "business_database_calls": 0,
+      "external_model_calls": 0,
+      "questions": [],
+      "selections": [
+        {
+          "conversation_id": "44444444-4444-4444-8444-444444444444",
+          "expected_revision": 4,
+          "message": "切换推荐任务",
+          "request_id": "eabd8f2f-707f-4ac1-936e-b7c6f79f1db9",
+          "task_selection": {
+            "expected_revision": 3,
+            "task_id": "22222222-2222-4222-8222-222222222222"
+          }
+        }
+      ],
+      "synthetic": true
+    }
+  },
+  "mobile": {
+    "menuLeft": 38.66666793823242,
+    "menuRight": 358.6666679382324,
+    "menuWithinViewport": true,
+    "optionsVisible": true,
+    "viewport": 390
+  },
+  "outsideClosed": true,
+  "newConversation": {
+    "optionsHidden": true,
+    "quickPromptsVisible": true,
+    "requests": {
+      "api_reads": [
+        {
+          "method": "GET",
+          "path": "/v1/support/preferences/"
+        },
+        {
+          "method": "GET",
+          "path": "/v1/support/conversations/44444444-4444-4444-8444-444444444444/?limit=20"
+        }
+      ],
+      "business_database_calls": 0,
+      "external_model_calls": 0,
+      "questions": [],
+      "selections": [
+        {
+          "conversation_id": "44444444-4444-4444-8444-444444444444",
+          "expected_revision": 4,
+          "message": "切换推荐任务",
+          "request_id": "eabd8f2f-707f-4ac1-936e-b7c6f79f1db9",
+          "task_selection": {
+            "expected_revision": 3,
+            "task_id": "22222222-2222-4222-8222-222222222222"
+          }
+        }
+      ],
+      "synthetic": true
+    },
+    "switchEntryHidden": true
+  },
+  "restored": {
+    "draft": "保留测试草稿",
+    "optionsHidden": true,
+    "quickPromptsHidden": true,
+    "requests": {
+      "api_reads": [
+        {
+          "method": "GET",
+          "path": "/v1/support/preferences/"
+        },
+        {
+          "method": "GET",
+          "path": "/v1/support/conversations/44444444-4444-4444-8444-444444444444/?limit=20"
+        },
+        {
+          "method": "GET",
+          "path": "/v1/support/conversations/?limit=20"
+        },
+        {
+          "method": "GET",
+          "path": "/v1/support/conversations/44444444-4444-4444-8444-444444444444/?limit=20"
+        }
+      ],
+      "business_database_calls": 0,
+      "external_model_calls": 0,
+      "questions": [],
+      "selections": [
+        {
+          "conversation_id": "44444444-4444-4444-8444-444444444444",
+          "expected_revision": 4,
+          "message": "切换推荐任务",
+          "request_id": "eabd8f2f-707f-4ac1-936e-b7c6f79f1db9",
+          "task_selection": {
+            "expected_revision": 3,
+            "task_id": "22222222-2222-4222-8222-222222222222"
+          }
+        }
+      ],
+      "synthetic": true
+    },
+    "switchEntryVisible": true
+  }
+}

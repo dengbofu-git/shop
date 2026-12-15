@@ -1,0 +1,26 @@
+{
+  "target": "source",
+  "observed_at": "2026-11-11T08:50:26.270109+00:00",
+  "old_tables": 80,
+  "old_rows": 8517,
+  "old_rows_unchanged": true,
+  "new_profile_table_rows": {
+    "ai_storage_buyerpreferencestate": 0,
+    "ai_storage_preferenceupdatejob": 0,
+    "ai_storage_preferenceaudit": 0
+  },
+  "only_applied": "ai_storage.0005_auto_profiles",
+  "pending": [],
+  "executed_by": "concurrently authorized main-project chat; independently reverified, not reapplied",
+  "adopted_from": ".scratch\\independent-task-state\\repair-20261111\\activation",
+  "metadata_cutoffs": {
+    "django_migrations": 65,
+    "django_content_type": 75,
+    "auth_permission": 300
+  },
+  "framework_metadata_added": {
+    "django_migrations": 1,
+    "django_content_type": 3,
+    "auth_permission": 12
+  }
+}

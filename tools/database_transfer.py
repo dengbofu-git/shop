@@ -204,6 +204,46 @@ def ordered_tables(tables):
     return result
 
 
+def model_dependencies(model):
+    return sorted({field.remote_field.model._meta.db_table
+                   for field in model._meta.local_fields
+                   if field.is_relation and field.remote_field.model is not model})
+
+
+def import_plan(tables, models):
+    """Only the known nullable task focus has a two-phase load contract."""
+    planned = []
+    for table in tables:
+        dependencies = table.get('dependencies')
+        expected = model_dependencies(models[table['table']])
+        if not isinstance(dependencies, list) or dependencies != expected:
+            raise TransferError('Archive dependency contract differs from target')
+        planned.append(dict(table, dependencies=list(expected)))
+
+    deferred = {}
+    conversation = models.get('support_ai_supportconversation')
+    task = models.get('support_ai_supporttask')
+    if conversation is not None and task is not None:
+        focus_fields = [field for field in conversation._meta.local_fields
+                        if field.is_relation and field.remote_field.model is task]
+        owner_fields = [field for field in task._meta.local_fields
+                        if field.name == 'conversation' and field.is_relation
+                        and field.remote_field.model is conversation]
+        if (len(focus_fields) == 1 and len(owner_fields) == 1
+                and focus_fields[0].name == 'active_task' and focus_fields[0].null
+                and focus_fields[0].target_field is task._meta.pk
+                and owner_fields[0].target_field is conversation._meta.pk
+                and conversation._meta.pk.get_internal_type() == 'UUIDField'
+                and task._meta.pk.get_internal_type() == 'UUIDField'):
+            name = conversation._meta.db_table
+            deferred[name] = (conversation._meta.pk.column, focus_fields[0].column)
+            for table in planned:
+                if table['table'] == name:
+                    table['dependencies'].remove(task._meta.db_table)
+    # Additional or unknown cycles must still fail before target replacement.
+    return ordered_tables(planned), deferred
+
+
 REVISION_TRIGGERS = [('ai_storage_knowledgechunk','ai_chunks_revision'),
                      ('ai_storage_knowledgedocument','ai_documents_revision'),
                      ('ai_storage_embeddingspace','ai_spaces_revision')]
@@ -222,6 +262,7 @@ def import_archive(folder, token):
     for table in tables:
         if table['columns'] != describe(models[table['table']]):
             raise TransferError('Archive column contract differs from target')
+    ordered, deferred = import_plan(tables, models)
     expected = {t['table']:{'rows':t['rows'],'sha256':t['content_sha256']} for t in tables}
     archive_sha = hashlib.sha256((folder/'manifest.json').read_bytes()).hexdigest()
     quote = connection.ops.quote_name
@@ -243,13 +284,27 @@ def import_archive(folder, token):
             for table,trigger in REVISION_TRIGGERS:
                 cursor.execute('ALTER TABLE '+quote(table)+' DISABLE TRIGGER '+quote(trigger))
             cursor.execute('TRUNCATE '+','.join(quote(t['table']) for t in tables)+' RESTART IDENTITY')
-            for table in ordered_tables(tables):
+            pending_focus = []
+            for table in ordered:
                 rows = [json.loads(line) for line in (folder/(table['table']+'.jsonl')).read_bytes().splitlines()]
                 columns = table['columns']
+                if table['table'] in deferred:
+                    pk, focus = deferred[table['table']]
+                    names = [column['name'] for column in columns]
+                    pk_index, focus_index = names.index(pk), names.index(focus)
+                    updates = [(row[focus_index], row[pk_index]) for row in rows if row[focus_index] is not None]
+                    pending_focus.append((table['table'], pk, focus, updates))
+                    for row in rows:
+                        row[focus_index] = None
                 values = [tuple(decode_value(v,c['kind']) for v,c in zip(row,columns)) for row in rows]
                 if values:
                     sql = 'INSERT INTO '+quote(table['table'])+' ('+','.join(quote(c['name']) for c in columns)+') VALUES %s'
                     execute_values(cursor.cursor,sql,values,page_size=500)
+            # Restore archived focus only after its task and source turn exist.
+            # FK checks, locks, receipt and hashes remain in this same transaction.
+            for table,pk,focus,updates in pending_focus:
+                if updates:
+                    cursor.executemany('UPDATE '+quote(table)+' SET '+quote(focus)+'=%s WHERE '+quote(pk)+'=%s', updates)
             # Drain deferred FK events before ALTER TABLE. PostgreSQL refuses
             # trigger changes on a relation with pending deferred events.
             cursor.execute('SET CONSTRAINTS ALL IMMEDIATE')

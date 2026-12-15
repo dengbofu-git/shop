@@ -3,7 +3,7 @@ name: tea_saas-agent-observability
 services:
   collector:
     image: otel/opentelemetry-collector-contrib:0.162.0
-    restart: unless-stopped
+    restart: "no"
     command: ["--config=/etc/otelcol/config.yaml"]
     volumes:
       - ./deploy/observability/collector.yaml:/etc/otelcol/config.yaml:ro
@@ -14,7 +14,7 @@ services:
 
   jaeger:
     image: cr.jaegertracing.io/jaegertracing/jaeger:2.22.0
-    restart: unless-stopped
+    restart: "no"
     command: ["--config=/etc/jaeger/config.yaml"]
     volumes:
       - ./deploy/observability/jaeger.yaml:/etc/jaeger/config.yaml:ro
@@ -23,7 +23,7 @@ services:
 
   prometheus:
     image: prom/prometheus:v3.15.0
-    restart: unless-stopped
+    restart: "no"
     command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=30d"]
     volumes:
       - ./deploy/observability/prometheus.yaml:/etc/prometheus/prometheus.yml:ro

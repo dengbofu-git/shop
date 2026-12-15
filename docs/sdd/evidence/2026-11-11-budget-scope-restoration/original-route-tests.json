@@ -1,0 +1,35 @@
+{
+  "source_files_before": {
+    "support_ai/budget_scope.py": "6586b5b9718d65f6056c2d112275e9eca27a4e1adb839e5e190f406b861ed5e1",
+    "support_ai/semantic_planning.py": "6f32f15e0f4a09ad8189f303c4aea1effd1d2e4a9660469f86ab2b3931f086dc",
+    "support_ai/model_client.py": "618562aa2e646571e2c3a7855669c6ab55796aea30a15fc6d2b7a784e3c66da1",
+    "support_ai/cost_control.py": "68d3b3fc4a073400302d6d54acc39bb15c55b3378efaabea13d1f71906b555f1",
+    "support_ai/contracts.py": "0058c64d562cfc7d13e3780ef22448ce9638724c31b9939fceecf05bce70ca5c",
+    "support_ai/test_budget_scope_semantics.py": "f3677508ae61248823606dc153b87b1e00651a7353fcda245074087410b49fc9",
+    "support_ai/test_colloquial_budget.py": "6af850a86092ef1cd737ff59fe45922f1277b7df48ff0ddb200cb932e34ca051",
+    "support_ai/test_cost_control.py": "303425a75443b76e8ec0ff64faf6235e136f1f55877ae8c338108cf04a8301c5"
+  },
+  "source_files_after": {
+    "support_ai/budget_scope.py": "6586b5b9718d65f6056c2d112275e9eca27a4e1adb839e5e190f406b861ed5e1",
+    "support_ai/semantic_planning.py": "6f32f15e0f4a09ad8189f303c4aea1effd1d2e4a9660469f86ab2b3931f086dc",
+    "support_ai/model_client.py": "618562aa2e646571e2c3a7855669c6ab55796aea30a15fc6d2b7a784e3c66da1",
+    "support_ai/cost_control.py": "68d3b3fc4a073400302d6d54acc39bb15c55b3378efaabea13d1f71906b555f1",
+    "support_ai/contracts.py": "0058c64d562cfc7d13e3780ef22448ce9638724c31b9939fceecf05bce70ca5c",
+    "support_ai/test_budget_scope_semantics.py": "f3677508ae61248823606dc153b87b1e00651a7353fcda245074087410b49fc9",
+    "support_ai/test_colloquial_budget.py": "6af850a86092ef1cd737ff59fe45922f1277b7df48ff0ddb200cb932e34ca051",
+    "support_ai/test_cost_control.py": "303425a75443b76e8ec0ff64faf6235e136f1f55877ae8c338108cf04a8301c5"
+  },
+  "source_unchanged_during_tests": true,
+  "tests_run": 39,
+  "passed": true,
+  "failures": 0,
+  "errors": 0,
+  "database_connections_allowed": false,
+  "model_transport": "mock only",
+  "test_names": [
+    "support_ai.test_budget_scope_semantics.SemanticScopeUnitTests",
+    "support_ai.test_colloquial_budget.ColloquialBudgetTests",
+    "support_ai.test_cost_control.ProviderBudgetTests",
+    "support_ai.test_cost_control.RequestIsolationTests"
+  ]
+}

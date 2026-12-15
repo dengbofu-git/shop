@@ -23,7 +23,7 @@ questions:
   - CAP-TRD-002
   affectsWork: 对应切片的业务规则确认；不阻断无关维护
   decisionOwner: dengbofu
-  recommendation: 近期最多3笔；all每页最多20笔；独立创建日期筛选使用上海时区且包含首尾；有效订单含义不明时澄清。
+  recommendation: 按CAP-AI-003 0.4.0明确一笔或recent／日期范围最多三笔，完整浏览由固定业务页导航承接，无all／page；创建日期上海首尾包含，有效订单含义不明时澄清。
   resolveWith: 本人多订单、明确订单、过期引用、试单与预售示例及认可结果。
   resolutions:
   - capabilityId: CAP-AI-003
@@ -31,7 +31,13 @@ questions:
     confirmedBy: user
     confirmedOn: '2026-10-23'
     decision: 保留已确认recent3／all20及独立日期范围；R09增加当前展示页位置映射、24小时上限和每次重新鉴权，具体保存方案待评审。
-  remainingScope: 完整交易生命周期仍未确认；私有位置映射设计、访问与清理转入Q-011/Q-013，不以分页存在证明序号追问完成。
+  - capabilityId: CAP-AI-003
+    status: resolved
+    confirmedBy: user
+    confirmedOn: '2026-11-05'
+    decision: 批准精准查询与导航设计0.2.0并要求实现，替代上条all20和日期默认all；每轮一个订单事实查询，明确一笔或最近／日期最多三笔，有限两目标导航；保留Redis序号鉴权与24小时期限，直接切新契约并受控清旧助手。
+    record: docs/sdd/modules/ai-support/focused-query-navigation-design.md
+  remainingScope: 完整交易生命周期仍独立；本版技术验证、受控清理及启用待证据，日志／备份等其余保留访问策略仍属Q-011/Q-013，不以实施授权推导验收完成。
 - id: Q-003
   status: resolved
   question: 外人或不存在订单采用什么统一提示；模型、统一 PostgreSQL、Redis 不可用时如何响应及保留会话？

@@ -7,10 +7,10 @@ BUSINESS_TOOLS = frozenset({'recommend_products', 'recommend_bundle', 'get_produ
 
 
 def _fixed_insufficient_text(data):
-    from .grounding import INSUFFICIENT
+    from .grounding import INCOMPLETE, INSUFFICIENT
     from .recommendation_options import BASIC_TEA_TYPES
     answer = data.get('answer', '')
-    if answer in (INSUFFICIENT, '本次未检索到足够证据说明这些茶类的区别，因此暂不推荐对应商品。'):
+    if answer in (INSUFFICIENT, INCOMPLETE, '本次未检索到足够证据说明这些茶类的区别，因此暂不推荐对应商品。'):
         return True
     categories = data.get('unexplained_categories', [])
     if (not isinstance(categories, list) or not 1 <= len(categories) <= 6 or
@@ -27,7 +27,7 @@ def needs_model_review(results):
     These flags come from registered handlers, never documents or request JSON.
     Unknown/unverified prose still takes the fail-closed compliance path.
     """
-    fixed_tools = {'greet_user', 'describe_capabilities', 'ask_clarification'}
+    fixed_tools = {'greet_user', 'describe_capabilities', 'ask_clarification', 'show_navigation'}
     for result in results:
         tool, data = result['tool'], result['data']
         if tool in BUSINESS_TOOLS or tool in fixed_tools:

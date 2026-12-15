@@ -5,9 +5,11 @@ services:
       context: ./deploy/reranker
       args:
         PYTHON_IMAGE: ${RERANK_PYTHON_IMAGE:-python:3.11-slim-bookworm}
-    restart: unless-stopped
+    # 仅显式启动，不随 Docker Desktop 启动。
+    profiles: [on-demand]
+    restart: "no"
     ports:
-      - "127.0.0.1:${AI_RERANK_PORT:-18081}:8080"
+      - "127.0.0.1:${AI_RERANK_PORT:-19081}:8080"
     environment:
       RERANK_MODEL: BAAI/bge-reranker-v2-m3
       RERANK_REVISION: ${AI_RERANK_REVISION:-953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e}

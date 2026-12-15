@@ -1,0 +1,8 @@
+{
+  "database": "test_profile_auto_upgrade",
+  "forward_only": true,
+  "legacy_row_unchanged": true,
+  "new_tables_created": 3,
+  "real_data_backfilled": false,
+  "result": "passed"
+}

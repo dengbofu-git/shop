@@ -3,7 +3,7 @@ name: tea_saas-ai-storage
 services:
   ollama:
     image: ollama/ollama:0.40.4-rocm
-    restart: unless-stopped
+    restart: "no"
     ports:
       - "127.0.0.1:${AI_OLLAMA_PORT:-11434}:11434"
     volumes:
@@ -16,7 +16,7 @@ services:
 
   postgres:
     image: pgvector/pgvector:0.8.7-pg16-bookworm
-    restart: unless-stopped
+    restart: "no"
     environment:
       POSTGRES_DB: ${POSTGRES_NAME:-tea_saas}
       POSTGRES_USER: ${POSTGRES_USER:-tea_saas}

@@ -1,0 +1,12 @@
+{
+  "observed_at": "2026-11-11T08:57:08.100871+00:00",
+  "compared_tables": 83,
+  "changed_tables": [
+    "ai_storage_buyermemory",
+    "ai_storage_buyerpreferencestate",
+    "ai_storage_preferenceupdatejob"
+  ],
+  "unexpected_changes": [],
+  "protected_business_rows_unchanged": true,
+  "scope": "Full multiset row digests; sequences intentionally not reset after synthetic acceptance"
+}
