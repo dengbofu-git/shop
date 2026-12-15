@@ -312,10 +312,24 @@ def _delete_frozen(ids):
     collector = Collector(using='default')
     collector.collect(SupportConversation.objects.using('default').filter(pk__in=ids))
     allowed = {SupportConversation, SupportTurn}
-    if (set(collector.data) - allowed
-            or any(queryset.model not in allowed for queryset in collector.fast_deletes)
-            or any(field.model not in allowed for field, _ in collector.field_updates)):
-        raise ResetRefused('Conversation CASCADE now touches a protected model; stop and review')
+    refusal = 'Conversation CASCADE now touches a protected model; stop and review'
+    if set(collector.data) - allowed:
+        raise ResetRefused(refusal)
+    for queryset in tuple(collector.fast_deletes):
+        if queryset.model in allowed:
+            continue
+        if queryset.exists():
+            raise ResetRefused(refusal)
+        collector.fast_deletes.remove(queryset)
+    for update, batches in list(collector.field_updates.items()):
+        field, _ = update
+        if field.model in allowed:
+            continue
+        # Django can register a lazy SET_NULL queryset even when it matches no rows.
+        # Drop that update so the collector never writes to a protected table.
+        if any(batch.exists() if hasattr(batch, 'exists') else bool(batch) for batch in batches):
+            raise ResetRefused(refusal)
+        del collector.field_updates[update]
     _, counts = collector.delete()
     return {'conversations': counts.get(SupportConversation._meta.label, 0),
             'turns': counts.get(SupportTurn._meta.label, 0)}

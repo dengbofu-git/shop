@@ -211,6 +211,20 @@ class HistoryResetPostgresTests(TransactionTestCase):
         for name, value in preserved.items():
             self.assertEqual(self.client.get(name).decode(), value)
 
+    def test_existing_recommendation_task_keeps_the_old_cutover_from_deleting_history(self):
+        from .models import SupportTask
+
+        task = SupportTask.objects.create(
+            conversation=self.conversation, title='synthetic task',
+            expires_at=timezone.now() + timedelta(days=1),
+        )
+        plan = self.freeze()
+        with self.assertRaisesRegex(reset.ResetRefused, 'protected model'):
+            self.apply(plan)
+        self.assertTrue(SupportTask.objects.filter(pk=task.pk).exists())
+        self.assertTrue(SupportConversation.objects.filter(pk=self.conversation.pk).exists())
+        self.assertTrue(SupportTurn.objects.filter(conversation=self.conversation).exists())
+
     def test_new_session_or_inflight_commit_after_preview_aborts_before_deletion(self):
         plan = self.freeze()
         added = SupportConversation.objects.create(user=self.user)
