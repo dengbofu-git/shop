@@ -123,6 +123,10 @@ class RuntimeBackendPreflightTests(unittest.TestCase):
                 self.assertNotIn('TEA_SAAS_PROFILE_WORKER_READY', output)
                 command.assert_not_called()
 
+    def test_watcher_mode_runs_cleanup_command_without_launching_web_or_migration(self):
+        error, output, command, executors, connections, events = self.run_entry({}, check=False, watch=True)
+        self.assertIsNone(error)
+        command.assert_called_once_with('watch_stock_reservations')
 
     def test_pending_schema_refuses_preflight_without_running_migrations_or_service(self):
         migration = types.SimpleNamespace(app_label='orders', name='0009_checkout_group')

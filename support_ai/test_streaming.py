@@ -136,6 +136,7 @@ class StreamingChatTests(TransactionTestCase):
     databases = {'default', ai_db_alias()}
 
     def setUp(self):
+        self.client.defaults['HTTP_X_SUPPORT_CONTRACT'] = 'focused-query-v1'
         from users.models import UserProfile
         from tea_saas.utils import jwt_encode
         self.user = UserProfile.objects.create(username='stream-test', password='synthetic',
@@ -282,7 +283,7 @@ class StreamingWireTests(LiveServerTestCase):
                 raise AssertionError('Wire-test barrier expired')
             return commit_turn(*args, **kwargs)
         body = {'message':'你好','request_id':str(uuid.uuid4())}
-        headers = {'Authorization':'Bearer '+jwt_encode({'id':user.pk}), 'Accept':'text/event-stream'}
+        headers = {'Authorization':'Bearer '+jwt_encode({'id':user.pk}), 'Accept':'text/event-stream', 'X-Support-Contract':'focused-query-v1'}
         with requests.Session() as session, patch('support_ai.views.commit_turn', gated_commit):
             session.trust_env = False
             with session.post(self.live_server_url+'/v1/support/chat/', json=body,

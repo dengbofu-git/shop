@@ -4,7 +4,7 @@
 
 ## 改动与边界
 
-- pending推荐且缺budget_scope时，已知短答走规则；其他短答由BudgetScopeDecision结合程序生成的当前问题判断unit／total／uncertain及是否纯范围回答。分类模型不输出金额、币种、商品、数量或工具名；程序沿用已校验的原条件。
+- pending推荐且缺budget_scope时，已知短答走规则；其他短答由BudgetScopeDecision结合程序生成的当前问题判断unit／total／uncertain及是否纯范围回答。此处为原有LLM的受限语义解析，不输出金额、币种、商品、数量或工具名；程序沿用已校验的原条件。
 - 新金额／币种／茶类／明确新任务直接交完整规划器；分类结果不是纯范围补充也交完整规划器。混合修改中的上下文口径同样由程序建立来源，其余字段仍逐项校验，不能吞掉其他条件。
 - 仅required.price_basis的unit／total可带程序context_turn_id。当前解释要求当前有效pending问题、完整本轮原话；历史复验要求原问题、选择轮次、先后顺序及该轮保存的budget_scope_evidence一致。无解释、跨咨询或过窗口均不接受；不以全局开关跳过证据检查。
 - 完整规划模型不能生成内部context_turn_id，模型输入剔除该字段及解释记录。金额、币种、分类等字段不享受上下文语义豁免。规则路径兼容旧证据。

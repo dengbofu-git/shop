@@ -1,0 +1,57 @@
+{
+  "purpose": "PROFILE-AUTO-20261111 bounded local activation acceptance",
+  "source_identity_verified": true,
+  "real_call_cap": 2,
+  "status": "passed",
+  "checks": {
+    "real_like": true,
+    "real_negative_correction": true,
+    "replay_is_single_event": true,
+    "manual_put_and_field_fence": true,
+    "manual_delete_and_reset_fence": true,
+    "real_preferences_views_six_fields": true,
+    "task_setting_not_overridden": true
+  },
+  "cleanup": {
+    "complete": true,
+    "remaining": {
+      "users": 0,
+      "conversations": 0,
+      "turns": 0,
+      "jobs": 0,
+      "audit": 0,
+      "memory": 0,
+      "state": 0
+    },
+    "sequences_reset": false
+  },
+  "model_calls_admitted": 2,
+  "model_usage": [
+    {
+      "event": "settled",
+      "ordinal": 1,
+      "usage": {
+        "calls": 1,
+        "input_tokens": 665,
+        "output_tokens": 73,
+        "unknown_usage_calls": 0,
+        "rejected_calls": 0,
+        "provider_overrun_calls": 0
+      }
+    },
+    {
+      "event": "settled",
+      "ordinal": 2,
+      "usage": {
+        "calls": 1,
+        "input_tokens": 665,
+        "output_tokens": 74,
+        "unknown_usage_calls": 0,
+        "rejected_calls": 0,
+        "provider_overrun_calls": 0
+      }
+    }
+  ],
+  "synthetic_owner_id": 17,
+  "completed_at": "2026-11-11T08:51:06.836331+00:00"
+}

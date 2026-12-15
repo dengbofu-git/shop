@@ -1,54 +1,83 @@
-# 自动账户偏好独立交付
+# PROFILE-AUTO-20261111 账户偏好自动维护交付
 
-2026-11-11。用户已授权实现、本机应用，随后要求推送并创建PR。本次为DELIVERY_ONLY，只提取既有自动账户偏好，不扩展业务。基线`0127466829e1c39c65de30f7cbdc244efdf3637c`。
+后续状态：用户另行要求“应用”后，2026-11-11已核验本机迁移并开启自动维护、统一后台及实际接口验证，见[启用证据](../2026-11-11-automatic-account-preferences-activation/verification.md)。以下“默认关闭／未迁移”等描述保留原实现交付时点，不代表当前本地运行状态。
 
-## 范围
+日期：2026-11-11。依据用户经“问答”chat转交的设计实施授权。实施位于主工作区原开发分支；context-cache工作区的独有WIP未切换、覆盖或回收。主项目已有SupportTask、支付、检索、导航等改动保留。本次不提交、不推送、不创建PR，不对业务库迁移，不启动实际偏好worker。
 
-- ai_storage 0.9.1：账户状态、持久任务、审计及0005迁移，BuyerMemory按需兼容投影。
-- support_ai 0.36.2：同事务outbox、逐轮明确喜恶提取、真实完成采购快照、来源时间和人工屏障、正负偏好软排序。
-- web 0.42.0：六字段查看／编辑／清除。
-- core 0.20.3：默认关闭设置，统一预览入口管理唯一偏好后台。
+## 设计与结果
 
-原主工作区独立任务、精准导航、RAG、支付、OCR及完整依赖启动增量保留原处。共享文件逐处提取，不复制混合现场。本PR不要求SupportTask或新的咨询契约；偏好GET保持主干响应结构，新增disliked三字段。本轮硬条件及24小时／6轮上下文保持。
+已实现[自动账户偏好规格](../../modules/ai-support/automatic-account-preferences.md)及[ADR0017](../../../adr/0017-automatic-account-preferences.md)所述默认关闭方案。ADR保持proposed，不把实现默认阈值、代理审阅或隔离测试当作生产策略确认。
 
-## 验证
+成功提交的本人用户消息与outbox同事务写入；后台仅接收该轮脱敏原句，提取本轮增量like／hate及逐字quote。字段、PII、来源、长期性、极性、冲突和重复由程序验证。JSON／SSE在模型处理前记录服务器准入时间，避免跨咨询慢请求晚提交后覆盖较新纠正；时间、身份和来源不由模型或客户端决定。原预算口径仍走规则与原LLM，没有恢复NLI模型。
 
-以隔离交付源码在专属tmpfs PostgreSQL16／pgvector上运行12个模块，233/233通过，20.977秒，Django检查0。195份源码测试前后摘要均为`847499c6ed3d33eac13ace0ad05b559bd85ec11902122b453577d534bcac757b`，无漂移。配置为stdio合成MCP、LocMem、dummy凭据及不可用模型端点，没有业务库或真实模型请求；测试库及自建容器已回收。原主工作区265项混合回归不计作本PR通过结果。
+购买行为使用完成且有可靠支付时间的标准／试单／预售订单，先按结算组合并跨店子单；legacy同日支付合并，件数不增加复购次数。180天窗口，复购、短间隔与金额形成分级权重，单次大额仅弱信号。周期核对覆盖bulk update及现存退单／取消事实，空快照清除旧行为贡献；行为generation防旧快照回写。行为不会推断hate或给提取模型发送订单详情。
 
-实际命令：
+人工与聊天明确表达优先于行为，实际事件时间决定先后。人工提交字段具有时间屏障，已知删除项保留neutral，清空保留reset_at；旧未知候选也不能恢复被人工替换字段。旧三字段档案按原更新时间按需引导，DELETE保留原公共API的投影删除语义，独立State保留屏障。正负偏好、关键词和受控茶类别名按规范键合并，原value和quote不被翻译改写。
+
+推荐只做软加权／降权；required与excluded的实际筛选不变。普通、分茶类和总价组合复用同一软排名，组合优化器使用共同偏移满足非负输入而不排除不喜欢的商品。本人偏好API与页面支持正负六字段，旧三字段PUT不清空未提交的新字段。
+
+## 实际文件与版本
+
+| 范围 | 新增／修改 |
+| --- | --- |
+| 状态、队列和审计 | ai_storage/profile_models.py、profile_service.py；models.py仅注册新模型；migrations/0005_auto_profiles.py |
+| 聊天候选 | support_ai/profile_contracts.py、profile_extraction.py |
+| 行为与worker | support_ai/profile_behavior.py、profile_worker.py、management/commands/profile_worker.py |
+| 接入原应用 | support_ai/context.py、views.py、contracts.py |
+| 软推荐消费 | support_ai/recommendations.py、bundle_recommendations.py、mcp_backend.py |
+| 页面 | client/templates/buyer_support.html、client/static/js/buyer-support.js |
+| 测试 | ai_storage/test_auto_profiles.py；support_ai/test_profile_extraction.py、test_profile_behavior.py、test_auto_profile_flow.py；client/tests/profile-preferences.test.js |
+| 配置 | tea_saas/settings.py、.env.example增加默认false开关，实际.env未修改 |
+| 正式文档 | README、自动偏好规格、ADR0017及索引、当前Agent／MCP规格、数据访问边界、catalog与feature-inventory |
+| 版本 | support_ai 0.36.0、ai_storage 0.9.0、web 0.42.0、core 0.20.2，模块清单、版本说明与各changelog同步 |
+
+上述共享文件为保留已有WIP后的本次增量；不能将其完整git diff当作本任务独有内容提交。可核验最终文件指纹见source-manifest.json。
+
+## 数据迁移与兼容
+
+仅新增本轮ai_storage.0005：BuyerPreferenceState、PreferenceUpdateJob、PreferenceAudit三表；不改旧BuyerMemory列，不回填或重写旧用户档案。历史0001—0004内容逐字与HEAD核对一致。
+
+在专用、随机本地端口、tmpfs存储的pgvector PostgreSQL16容器中验证完整创建；另建test_profile_auto_upgrade，先前进至0004、写入合成旧三字段BuyerMemory，再只前进至0005，核对原行各字段不变、新三表为空。不回退任何数据库。临时测试库与容器均在收尾回收，未连接业务库。
+
+新人工接口也维护删除屏障，因此**部署新代码前必须先授权并应用0005，即使自动开关保持false**。关闭自动处理后，人工删改仍保持屏障；不使用Redis作为唯一档案／队列事实。
+
+## 最终验证
+
+以下均为程序、替身模型和合成数据验证，没有真实模型调用，不代表提取语义准确率。
+
+| 验证 | 结果 | 证据 |
+| --- | --- | --- |
+| 统一PostgreSQL联合回归 | 234/234，通过；Django检查0问题 | backend-tests.log |
+| 前端脚本VM／Node回归 | 30/30，通过 | web-tests.log |
+| 带旧三字段数据的0004→0005前进迁移 | 旧行不变，新增三表，无回填 | forward-migration.json、forward-migration.log |
+| 迁移模型状态 | No changes detected in app ai_storage | migration-state.log |
+| 模块归属 | 15个模块，工作区文件均有归属 | 本轮tools/module_versions.py check |
+| 本次共享文件diff空白检查 | 通过 | 本轮git diff --check |
+
+联合后端包括：自动存储48项（含真实PostgreSQL并发）、行为20项、提取25项、API／提交／worker／软排名集成27项，以及原预算、成本、推荐组合、SupportTask仓储/API和原客服114项。前端含六字段往返、DELETE不携带缓存值、失败不清输入，以及现有历史／任务选择／导航回归。
+
+实际后端命令为：
 
 ```text
-python -X utf8 -B manage.py test ai_storage.test_auto_profiles support_ai.test_profile_behavior support_ai.test_profile_extraction support_ai.test_auto_profile_flow support_ai.test_budget_scope_semantics support_ai.test_colloquial_budget support_ai.test_cost_control support_ai.test_bundle_priority support_ai.test_bundle_optimizer support_ai.tests support_ai.test_mcp_data support_ai.test_streaming --settings=tea_saas.pg_test_settings --noinput -v 1
+python -X utf8 -B manage.py test ai_storage.test_auto_profiles support_ai.test_profile_behavior support_ai.test_profile_extraction support_ai.test_auto_profile_flow support_ai.test_budget_scope_semantics support_ai.test_colloquial_budget support_ai.test_cost_control support_ai.test_bundle_priority support_ai.test_bundle_optimizer support_ai.test_task_repository support_ai.test_task_state_api support_ai.tests --settings=profile_pg_settings --noinput -v 1
 ```
 
-隔离目标由runner提供TEA_SAAS_PG_TEST_PORT／PASSWORD，仅本机临时使用；绝不能替换为业务连接。历史ai_storage0001—0004与main保持，0005与先前前进迁移验证的源字节相同（SHA256 `07c4a7b77bce8bddb225038e61ae967ec70c903d0cfa5113947e3afef78fcbd1`）。摘要见`validation.json`。
+profile_pg_settings仅用于本轮专用临时实例，基于tea_saas.pg_test_settings，AI_STORAGE_DB_ALIAS=default、禁用真实API，PROFILE_TEST_DB限定test_profile_auto_前缀；端口来自本轮专用Docker映射，不得复用该端口连接未知实例。前端实际命令：
 
-交付区已运行`python -m unittest tools.tests.test_runtime_backend -q`：10项通过；`node --test client/tests/profile-preferences.test.js`：3项通过。覆盖禁用不启动、迁移就绪、异源／多根／PID复用、锁、六字段往返、清空和失败保留输入；未启动真实业务服务或调用模型。
+```text
+node --test client/tests/profile-preferences.test.js client/tests/support-history-restore.test.js client/tests/support-task-selection.test.js client/tests/buyer-support-navigation.test.js
+python -X utf8 -B manage.py makemigrations ai_storage --check --dry-run --settings=profile_pg_settings --noinput
+python -X utf8 -B tools/module_versions.py check
+```
 
-## 迁移与启用
+初始问题未隐藏：子任务早期合成username超真实11字限制，修正fixture后重跑；联合227项发现DELETE投影未物理删除，恢复原API语义并保留State；新增容量用例发现code/error_code契约不一致，修正为error_code。最终234项重新全过，不用先前失败或部分通过代替最终证据。本机保留阶段日志。
 
-新增`ai_storage.0005_auto_profiles`仅创建三表、索引与约束；历史0001—0004不改写，不回填业务档案或改变BuyerMemory列。新人工API也维护屏障，因此部署前必须先应用新迁移，即使自动开关false。
+## 运行、限制及未执行项
 
-仓库默认`SUPPORT_AUTO_PROFILE_ENABLED=false`；启动器不自动迁移。启用后使用同一Python、源码与配置，检查单default PostgreSQL及完整迁移才启动后台；失败不报告完整就绪。关闭开关并重启会停止已归属后台，保留人工屏障。代码回滚和数据库恢复分别设计，不自动反向迁移。
+- 自动维护仍默认false，业务库未迁移，原后端／MCP未因本任务重启；没有实际后台提取服务、模型付费调用、Git提交／推送／PR或生产部署。已撤销NLI资源保持撤销。
+- 未来启用顺序：另行授权业务库备份及恢复核验→仅应用ai_storage.0005→部署／重启相应单一版本→授权启用SUPPORT_AUTO_PROFILE_ENABLED→单独运行profile_worker。默认轮询30秒、批次20；--once可用于有界检查，修复死信后--retry-dead只重排指定UUID并保留原身份、来源和累计操作次数。
+- 未执行真实模型语义评测与浏览器视觉验收。程序守卫仅覆盖当前明确中英文支持域，复杂指代、讽刺和未知表达可能保守拒绝；不能把25项替身测试宣称为模型准确率。
+- 当前SKU／SPU标签不冒充购时不可变分类。退款依据库内可核验状态；库内未反映的外部退款无法识别。单账户超过1000完成订单或10000商品项时报告snapshot_limit并跳过部分统计，旧行为仍衰减；未声称全量大账户即时一致。
+- 内部500条上限包含neutral屏障；达到后明确409，不自动丢弃显式记录。keyword消费沿用商品名称匹配，不臆造未配置的口感属性。
 
-先前已授权的本机备份、迁移、2个真实合成提取及网络HTTP／MCP结果见[启用记录](../2026-11-11-automatic-account-preferences-activation/verification.md)。它描述分离前主工作区，不替代当前PR验证，也不表示本次Git交付再次部署。
-
-## 限制与现场保护
-
-未进行本PR浏览器视觉或真实模型质量评测。两个样例不能代表准确率；复杂指代、讽刺及未知表达可能被保守拒绝。商品关键词沿用名称匹配，外部未反映退款不可感知。180天窗口、90天衰减、单账户快照上限及500条屏障容量按[规格](../../modules/ai-support/automatic-account-preferences.md)执行。
-
-原现场恢复ZIP、精确hunk清单、私有配置和数据库归档仅存本机忽略目录。PR未合入时保留交付区及分支；原工作区核销另按本地收尾规则办理，不自动删除其他任务产出。
-
-主干同步：提交前基线0127466；推送前远端已前进到0684929（PR36有界知识补查）。正常merge保留双方实现，版本文档冲突保留两边记录；依Hook要求对集成后的support_ai升至0.36.1。最终合并树额外加入`support_ai.test_bounded_rag_retry support_ai.test_rag_coverage`，共251/251通过，22.610秒，Django检查0。198份源码前后摘要一致`1c5b975021db7c530390c6f822d09be739cdddab6bdf8a7a743f2fd28081c4c7`；原233项记录保留初始树含义，不与251项相加。启动器10项和前端3项对应文件在合并中未变化，复用其验证。完整44文件门禁及24项Python/JS语法检查通过。
-
-最终隔离回归首次在临时数据库准备阶段碰到PostgreSQL初始化Unix socket就绪竞态，尚未执行用例且资源已回收。只将私有runner探针改为容器内TCP后，在新的专属实例全部通过；未修改应用源码或掩盖业务失败。
-
-## 首轮远端集成与测试适配
-
-PR37首轮Git policy通过；完整Django CI运行1012项，4失败、2错误、11跳过。4失败是偏好读取测试仍Mock旧Manager过滤接缝，未命中新服务；分组查询替身不接收新增soft_dislikes关键字使各组都失败；旧迁移测试finally硬恢复0004，移除0005三表，导致后续迁移数据竞争测试缺表。
-
-仅适配三处测试：读取重试Mock新的read_preferences接缝；分组替身接受并转发soft_dislikes；隔离升级测试finally恢复进入前完整迁移叶子。原重试次数／atomic边界、部分故障隔离及历史升级断言均保留，不跳过测试。support_ai0.36.2、ai_storage0.9.1记录测试集成变化，产品实现及历史迁移保持。最终适配后验证另行追加，不将首轮失败报作通过。
-
-只读诊断还确认既有MCP全分类同时失败时ERROR响应缺完整错误字段的路径，初始主干已存在；本次测试替身的签名失配暴露了它。本PR恢复原“单类失败、其余类仍成功”测试意图，不在交付阶段扩展修复该业务错误响应，作为后续项保留。
-
-测试适配最终验证：原14模块加`support_ai.test_preference_recovery support_ai.test_grouped_recommendations ai_storage.test_hybrid_search ai_storage.test_transfer_safety`，18模块同一进程281/281通过，28.182秒、Django检查0。迁移finally及后续数据竞争测试联合通过，198份源码前后摘要一致`aa14ce98a9d50e92b4fb768702c1e1985bb1e1f1bba095d34059470af944faab`。专用测试库和容器已回收，无业务库或真实模型请求。旧251和233只保留对应时点，不累加；远端复跑结果以PR检查为准。
+本轮交付的是可审阅、已隔离验证的实现及默认关闭配置，实际启用和真实语义质量仍须单独完成。

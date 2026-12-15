@@ -1,5 +1,9 @@
 /* Buyer header only: keep merchant menus and page forms independent. */
 #buyer-topbar .user-menu { position: relative; }
+#buyer-topbar [hidden] { display: none !important; }
+#buyer-topbar .buyer-login { font-weight: 600; white-space: nowrap; }
+#buyer-topbar .buyer-auth-status { font-size: 12px; color: #526b61; max-width: 180px; }
+#buyer-topbar .buyer-auth-retry { padding: 5px 10px; border: 1px solid #d3e2d7; border-radius: 8px; background: #fff; color: #185c3b; cursor: pointer; }
 #buyer-topbar .user-dropdown {
     display: block;
     position: absolute;

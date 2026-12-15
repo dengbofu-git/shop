@@ -4,6 +4,7 @@
     var apiBase = typeof baseUrl === 'string' ? baseUrl.replace(/\/$/, '') : '';
     var state = { items: [], addresses: [], addressId: null, type: '0', count: null, sku: null, media: '', currency: 'CNY', ready: false };
     var token = AuthStorage.getToken(), user = AuthStorage.getUser();
+    var continuing = false;
     function byId(id) { return document.getElementById(id); }
     function node(tag, text, cls) {
         var el = document.createElement(tag);
@@ -66,7 +67,7 @@
         byId('checkout-total').textContent = utils.format(total.cents, state.currency);
         byId('checkout-lines-count').textContent = state.items.length + ' 款商品';
         byId('products-empty').hidden = state.items.length > 0;
-        byId('currency-note').textContent = (state.currency === 'CNY' ? '商品按人民币（CNY）基础价展示。' : '外币仅按人民币基础价参考换算，非实时汇率。') + '商品合计不含尚未确认的费用，订单金额以人民币记录，实际扣款以支付页为准。';
+        byId('currency-note').textContent = state.currency === 'CNY' ? '商品合计以人民币计算，运费及应付金额请在付款前核对。' : '当前为参考换算价格，实际付款金额以人民币结算。';
     }
     async function api(path, options) {
         var response = await fetch(apiBase + path, Object.assign({ headers: { Authorization: token, 'Content-Type': 'application/json' }, cache: 'no-store' }, options));
@@ -124,8 +125,18 @@
         byId('choose').addEventListener('click', function () { byId('address-error').textContent = ''; byId('address-dialog').showModal(); });
         byId('close-address').addEventListener('click', function () { byId('address-dialog').close(); });
         byId('go_pay').addEventListener('click', function () {
-            if (!state.ready || !address() || !state.items.length) return;
-            location.href = utils.payment(state, state.addressId);
+            if (continuing || !state.ready || !address() || !state.items.length) return;
+            continuing = true; byId('go_pay').disabled = true;
+            var target = utils.payment(state, state.addressId);
+            // A one-use handoff records the buyer's confirmation; a shared URL
+            // by itself must never create an order automatically.
+            try {
+                var query = new URLSearchParams(target.split('?')[1]);
+                var id = crypto.randomUUID(); query.set('checkout_request_id', id);
+                target = 'payment.html?' + query.toString();
+                sessionStorage.setItem('tea_checkout_confirmed:' + id, JSON.stringify({user:user,query:query.toString()}));
+            } catch (_) { /* Browsers without storage retain the manual submit action. */ }
+            location.href = target;
         });
         byId('address-form').addEventListener('submit', async function (event) {
             event.preventDefault();

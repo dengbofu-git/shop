@@ -635,6 +635,7 @@
         localStorage.setItem('buyer_lang', lang);
         applyI18n(lang);
         syncLangButtons(lang);
+        if (typeof CustomEvent === 'function') document.dispatchEvent(new CustomEvent('buyer:language-change'));
     }
 
     function applyI18n(lang) {
@@ -706,6 +707,8 @@
     }
 
     function openUserMenu(open) {
+        var menu = document.getElementById('user-menu');
+        if (open && menu && menu.hidden) return;
         var d = document.getElementById('user-dropdown');
         var tr = document.getElementById('user-trigger');
         if (d) {
@@ -725,7 +728,7 @@
 
         var cartCount = 0;
         try {
-            if (typeof AuthStorage !== 'undefined' && AuthStorage && AuthStorage.getCount) {
+            if (typeof AuthStorage !== 'undefined' && AuthStorage && AuthStorage.getCount && AuthStorage.getToken()) {
                 cartCount = AuthStorage.getCount();
             }
         } catch (e) {}

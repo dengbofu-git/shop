@@ -405,7 +405,7 @@ capabilities:
     deploymentStatus: unverified
 - id: CAP-AI-003
   moduleId: MOD-AI
-  name: 买家通过 AI 客服查询本人订单
+  name: 买家精准订单查询与业务导航
   priority: P1
   sourceFeatureIds:
   - FEAT-018
@@ -415,9 +415,9 @@ capabilities:
   assessment:
     specStatus: rules-accepted
     implementationStatus: partial
-    verificationStatus: not-run
-    deploymentStatus: unverified
-    scope: R01/R02/R09新规则及本版本AC；已有源码与历史证据不提升新状态
+    verificationStatus: partial-evidence
+    deploymentStatus: local-recorded
+    scope: 规格0.4.0；2026-11-05已批准单笔／最多三笔摘要、有限导航及新契约切换，本机已实施及限定清理并启用，642项集成与最终74项边界见2026-11-05-focused-navigation；完整浏览器AC尚未验收，不继承旧成绩
 - id: CAP-AI-004
   moduleId: MOD-AI
   name: Agent 模型配置与监控

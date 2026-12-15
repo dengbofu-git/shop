@@ -21,6 +21,7 @@ class McpDataTests(TestCase):
     databases = {'default',ai_db_alias()}
 
     def setUp(self):
+        self.client.defaults['HTTP_X_SUPPORT_CONTRACT'] = 'focused-query-v1'
         self.user = UserProfile.objects.create(username='mcp-buyer', user_type='customer', is_active=True)
         self.other = UserProfile.objects.create(username='mcp-other', user_type='customer', is_active=True)
         category = Catalog.objects.create(name='绿茶')
@@ -43,6 +44,20 @@ class McpDataTests(TestCase):
         self.assertEqual(access.transport.calls[0]['name'],'get_product_details')
         with self.assertRaises(ValueError):
             access.call('get_product_details', sku_id=self.sku.pk, owner_id=self.other.pk)
+
+    def test_invalid_order_payload_cannot_apply_private_selection_effects(self):
+        context = OrderQueryContext(owner_id=self.user.pk)
+        access = self.access(message='查询最近订单', order_context=context)
+        original = SyntheticMcpTransport.request
+        def invalid(transport, *args, **kwargs):
+            reply = original(transport, *args, **kwargs)
+            reply['structuredContent']['data']['next_cursor'] = 'forbidden-old-contract'
+            return reply
+        with patch.object(SyntheticMcpTransport, 'request', invalid):
+            with self.assertRaises(McpServiceError):
+                access.call('get_order_status', query=rule_order_query('查询最近订单'), request='查询最近订单')
+        self.assertFalse(context.binding_changed)
+        self.assertIsNone(context.pending_order_page)
 
     def test_forged_expired_and_replayed_grants_fail_closed(self):
         access = self.access()

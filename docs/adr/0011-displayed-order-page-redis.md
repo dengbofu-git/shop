@@ -5,7 +5,13 @@ Date: 2026-10-30
 Decision makers: dengbofu
 References: R09、REQ-AI-003-03；本聊天解释“第二笔订单”场景后，用户明确回复“采用 Redis 方案”。
 Supersedes: none
-Superseded by: none
+Superseded by: CAP-AI-003 0.4.0（仅20项／分页内容，2026-11-05）
+
+## 2026-11-05 局部替代
+
+用户批准[精准查询与导航设计0.2.0](../sdd/modules/ai-support/focused-query-navigation-design.md)并要求实现，现行规则为[CAP-AI-003 0.4.0](../sdd/modules/ai-support/capabilities/CAP-AI-003/requirements.md)。下文“最多20个”与“下一页替换当前页”仅保留为原决定时点：新查询只展示最多三笔，完整浏览进入订单中心，助手无业务分页；no_match或已提交引用失效清绑定，参数澄清／技术失败不替换，导航保留映射且不续期。
+
+私有Redis、24小时期限、成功提交后发布、提交序列防旧写及读取重鉴权的存储决定继续有效；当前载荷收敛为本人／会话绑定、订单展示顺序及产生结果的提交revision。此替代不改写下列原背景与历史证据；本轮技术验收、清理及运行启用分别待证据。
 
 ## 背景与决定
 

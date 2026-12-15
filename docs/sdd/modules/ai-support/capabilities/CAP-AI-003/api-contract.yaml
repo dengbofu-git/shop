@@ -1,34 +1,45 @@
 openapi: 3.0.3
 info:
-  title: tea_saas 本人订单客服查询契约
-  version: 0.2.0
-  description: 目标规格0.3.0；R01/R02/R09业务规则已确认，契约技术设计及兼容实现待评审。当前实际协议见api-observed.yaml。
+  title: tea_saas 精准订单查询与有限导航契约
+  version: 0.4.0
+  description: 目标规格0.4.0；2026-11-05用户批准精准查询与导航设计0.2.0并要求实现。本轮实施中，完整验收与启用待证据；api-observed.yaml仅为原源码快照。
 x-capability-id: CAP-AI-003
-x-spec-version: 0.3.0
-x-status: business-rules-accepted-technical-contract-pending
+x-spec-version: 0.4.0
+x-status: implementation-in-progress
 x-observed-contract: api-observed.yaml
 x-reconciliation-evidence: docs/sdd/rule-review.md
 x-historical-evidence: docs/sdd/evidence/2026-10-16-sdd-reconciliation/manifest.json
-x-implementation-status: 2026-10-30静态核对已有订单工具／分页／按需偏好／独立任务继续及completion_status；位置映射、完整字段兼容和全部AC仍待落实验证，见当前状态摘要。
+x-implementation-status: 2026-11-05按新规格实施；JSON／SSE／历史／预览及原生MCP同版验证、清理与启用待本轮证据。
 x-cache-policy: 所有应用JSON响应均为Cache-Control=no-store；框架405不作此保证。
-x-compatibility:
+x-recommendation-task-state:
+  design: ../../independent-recommendation-tasks.md
+  featureFlag: SUPPORT_TASK_STATE_ENABLED
+  defaultEnabled: false
+  enabledContract: recommendation-tasks-v1
+  bootstrap: 偏好GET的support_contract与响应X-Support-Contract提供当前契约；客户端先引导再恢复历史。
+  scope: 同一咨询内推荐任务；每轮最多操作一项。服务端先绑定目标任务再合并本轮条件。
+  atomicity: 任务版本、当前指针、轮次快照与会话revision同事务提交；模型和商品查询在事务外。
+  privateFields: 完整DialogueState、来源集合与模型引用映射不通过任务摘要公开。
+x-contract-cutover:
   preserved:
   - 现有URL
   - Bearer认证
   - 直接JSON成功响应
   - request_id与revision行为
-  - 既有成功重放结果
+  - 新契约内成功及部分完成的重放
+  - 历史咨询列表与轮次读取分页
   additions:
   - completion_status
   - warnings
   - tasks[].error_code及安全任务状态
-  - order_result分页／查询时间及匿名业务DTO
-  behaviorChange: 必要依赖按任务检查；纯订单不可见404保持；混合任务可200部分完成。旧响应字段保留，新增字段先兼容后启用新页面。
-  rollout: 服务端先兼容增加完成范围与任务状态；页面识别后再启用部分完成显示；记录协议和运行配置的兼容版本，不把仅更新契约当作启用。
+  - 有限actions及最多三项order_result
+  behaviorChange: 直接拒绝旧all／page与业务分页字段，无旧响应／游标／状态转换。必要依赖按任务检查，纯订单不可见404保持，混合任务可200部分完成。
+  rollout: 显式冻结助手并排空旧提交链后按目标清旧咨询及专属映射，同步Web／MCP／worker／前端资源；保留偏好、知识、交易、采购车回执和登录。清理与启用各有独立证据。
   mixedTasks: 请求级身份／会话越权先整轮拒绝；任务级不可见仅阻断该步骤与依赖步骤，独立任务继续。
 x-error-precedence:
 - method-check
 - authenticate-active-buyer
+- validate-focused-query-contract-before-stream-and-replay
 - validate-input
 - replay-or-request-id-conflict
 - authorize-conversation-and-revision
@@ -44,8 +55,9 @@ x-request-semantics:
   idempotency: 按当前买家和request_id隔离；相同JSON字段和值重放已提交成功结果，对象键顺序无关。
   fingerprint: 沿用当前json.dumps(body,ensure_ascii=False,sort_keys=True)后SHA-256；不增加默认字段、不先脱敏或规范化值。
   exactRetry: 省略字段与显式null、消息空白差异等会影响指纹；客户端保留同一pending对象重试。
-  replayOrder: 已有成功重放先于会话revision、偏好库和新订单读取；仍重新认证当前买家，不承诺刷新订单状态。
-  legacyPrivacy: 完整／部分成功重放和历史使用确定性安全投影，不刷新业务状态或重排历史页。
+  contract: 聊天JSON／SSE及历史列表／详情要求X-Support-Contract匹配当前功能契约，独立任务关闭时focused-query-v1、启用时recommendation-tasks-v1；缺失／失配409 SUPPORT_CONTRACT_CHANGED retryable=false，在流式响应与幂等回放前拒绝，不能自动重发或创建替代咨询。偏好GET提供support_contract，其他偏好操作不套此门槛。
+  replayOrder: 认证与契约通过后，成功重放先于会话revision、偏好和新订单读取，不刷新状态。
+  privacy: 新契约完整／部分成功重放及历史使用确定性安全投影，不刷新业务状态或重排映射；不读取旧业务协议。
   unsuccessful: 没有可提交业务结果的404/503不写成功轮次；部分完成HTTP200按一轮原子提交真实任务状态，失败订单不建立成功事实或所选绑定。
   concurrency: 最终commit在PostgreSQL/default事务中锁用户和会话并再次核对；并发相同成功请求回放，其他过期提交409。
 x-application-results:
@@ -91,6 +103,8 @@ paths:
     post:
       operationId: queryBuyerOrderInChat
       summary: 在客服会话中查询本人订单
+      parameters:
+      - $ref: '#/components/parameters/SupportContract'
       x-traceability:
       - REQ-AI-003-01
       - REQ-AI-003-02
@@ -150,6 +164,10 @@ paths:
                     - id: s1
                       tool: get_order_status
                       status: success
+            text/event-stream:
+              schema:
+                type: string
+              description: 自定义status／answer／ping／error／done事件；done使用相同ChatSuccess，error使用ApiError及status。在途不产生持久绑定，成功提交后才done；不自动重连／重放。
         '400':
           $ref: '#/components/responses/JsonError'
         '401':
@@ -199,6 +217,7 @@ paths:
         '409':
         - REQUEST_ID_CONFLICT
         - REVISION_CONFLICT
+        - SUPPORT_CONTRACT_CHANGED
         '413':
         - PAYLOAD_TOO_LARGE
         '503':
@@ -215,6 +234,7 @@ paths:
       x-authorized-increment: docs/sdd/modules/ai-support/conversation-history.md
       description: 活跃买家本人范围；每次默认20项、最多50项，签名游标绑定用户和更新时间／UUID，有效期24小时；不扩大模型上下文。
       parameters:
+      - $ref: '#/components/parameters/SupportContract'
       - name: limit
         in: query
         schema:
@@ -255,6 +275,8 @@ paths:
           $ref: '#/components/responses/JsonError'
         '403':
           $ref: '#/components/responses/JsonError'
+        '409':
+          $ref: '#/components/responses/JsonError'
         '503':
           $ref: '#/components/responses/JsonError'
   /v1/support/conversations/{conversation_id}/:
@@ -267,6 +289,7 @@ paths:
       - AC-AI-003-02
       - AC-AI-003-10
       parameters:
+      - $ref: '#/components/parameters/SupportContract'
       - name: conversation_id
         in: path
         required: true
@@ -288,7 +311,7 @@ paths:
           maximum: 2147483647
       responses:
         '200':
-          description: 默认最近6个成功轮次以兼容旧客户端，新页面请求20轮、最多50轮，支持sequence向前分页；按sequence升序返回，不刷新订单或执行模型。历史展示不受模型24小时窗口限制。
+          description: 默认最近6个成功轮次，页面请求20轮、最多50轮，支持sequence向前分页；按sequence升序返回，不刷新订单或执行模型。历史展示不受模型24小时窗口限制，仅接受新契约。
           headers:
             Cache-Control:
               schema:
@@ -315,6 +338,8 @@ paths:
           $ref: '#/components/responses/JsonError'
         '405':
           $ref: '#/components/responses/MethodNotAllowed'
+        '409':
+          $ref: '#/components/responses/JsonError'
         '503':
           $ref: '#/components/responses/JsonError'
       x-error-map:
@@ -325,12 +350,23 @@ paths:
         - BUYER_REQUIRED
         '404':
         - CONVERSATION_NOT_FOUND
+        '409':
+        - SUPPORT_CONTRACT_CHANGED
         '400':
         - INVALID_REQUEST
         '503':
         - SUPPORT_UNAVAILABLE
       x-router-caveat: 非UUID路径由现有Django路由直接404，可能是HTML且无error_code；客户端按历史读取上下文处理，不回显原始响应。
 components:
+  parameters:
+    SupportContract:
+      name: X-Support-Contract
+      in: header
+      required: true
+      schema:
+        type: string
+        enum: [focused-query-v1, recommendation-tasks-v1]
+      description: 版本门槛而非认证；缺失／失配统一409 SUPPORT_CONTRACT_CHANGED retryable=false，提示刷新，禁止自动重放。
   securitySchemes:
     BuyerBearer:
       type: http
@@ -402,6 +438,8 @@ components:
             bundle_id:
               type: string
               pattern: '^bundle-[0-9a-f]{12}$'
+        task_selection:
+          $ref: '#/components/schemas/RecommendationTaskSelection'
     ChatSuccess:
       type: object
       additionalProperties: true
@@ -426,6 +464,7 @@ components:
           - question_answering
           - product_details
           - after_sales
+          - navigation
           - clarification
           - multi_intent
           - greeting
@@ -439,6 +478,19 @@ components:
         revision:
           type: integer
           minimum: 1
+        task_summary:
+          allOf:
+          - $ref: '#/components/schemas/RecommendationTaskSummary'
+          nullable: true
+          description: 独立任务启用时提供，表示本轮提交后的推荐焦点；无当前任务时null。
+        task_directory:
+          type: array
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/RecommendationTaskSummary'
+          description: 本人同咨询有界目录，不含完整条件证据或模型临时引用。
+        task_directory_truncated:
+          type: boolean
         pii_redacted:
           type: boolean
         trace_id:
@@ -553,9 +605,96 @@ components:
                 type: string
           description: 例如普通推荐未使用可选偏好；禁止异常原文。
         order_result:
+          $ref: '#/components/schemas/OrderResult'
+        actions:
+          type: array
+          maxItems: 2
+          items:
+            $ref: '#/components/schemas/NavigationAction'
+          description: 可选；无动作省略。按任务顺序去重目标，纯导航不生成order_result；合规阻止时不输出。普通商品／方案／订单摘要可由装配器附入口。
+    NavigationAction:
+      type: object
+      additionalProperties: false
+      required: [type, target]
+      properties:
+        type:
+          type: string
+          enum: [navigate]
+        target:
+          type: string
+          enum: [buyer_orders, buyer_products]
+      description: 页面固定映射到/buyer_orders.html及/buyer_products.html，无URL或其他槽位。
+    OrderQuery:
+      type: object
+      additionalProperties: false
+      required: [selector, topic, filters]
+      properties:
+        selector:
           type: object
-          additionalProperties: true
-          description: 匿名reference/业务状态/创建日期/查询时间及页控制；成功订单可带orders[].detail_url，值为固定同源buyer_orders.html及按买家绑定的匿名定位片段，只在模型与遥测完成后投影。不含真实ID或私有位置映射，链接本身不授权访问。
+          additionalProperties: false
+          required: [type]
+          properties:
+            type:
+              type: string
+              enum: [recent, explicit, selected, position]
+            reference:
+              type: string
+              nullable: true
+              pattern: '^ORDER_REF_[a-p]{8}_[1-9]$'
+            position:
+              type: integer
+              nullable: true
+              minimum: 1
+              maximum: 3
+          description: explicit仅使用本轮私有映射引用；position仅使用当前实际展示位置，其他类型不能混入对应槽位；不接受all。
+        topic:
+          type: string
+          enum: [order_status, payment_status, shipping_status]
+        filters:
+          type: object
+          additionalProperties: false
+          properties:
+            created_date:
+              type: object
+              nullable: true
+              additionalProperties: false
+              required: [start, end]
+              properties:
+                start: {type: string, format: date}
+                end: {type: string, format: date}
+          description: 仅创建日期；Asia/Shanghai含首尾，先筛后取最多三笔，明确对象仍取同一对象交集；不接受page或其他筛选。
+    OrderResult:
+      type: object
+      additionalProperties: false
+      required: [status, orders, queried_at, query, returned_count]
+      properties:
+        status:
+          type: string
+          enum: [success, no_match, needs_clarification, not_queryable, error]
+        orders:
+          type: array
+          maxItems: 3
+          items:
+            type: object
+            additionalProperties: false
+            required: [reference, order_status, payment_status, shipping_status, created_date]
+            properties:
+              reference: {type: string, maxLength: 40}
+              order_status: {type: string, maxLength: 40}
+              payment_status: {type: string, enum: [paid, unpaid, deposit_paid, balance_due, unknown]}
+              shipping_status: {type: string, enum: [not_shipped, shipped, unknown]}
+              created_date: {type: string, format: date}
+              detail_url:
+                type: string
+                pattern: '^/buyer_orders\.html#support-order=os-[a-p]{64}$'
+                description: 仅HTTP／SSE／历史公开投影附本人绑定HMAC引用；模型／遥测完成后加入，目标页重鉴权，链接本身不授权。
+        queried_at: {type: string, nullable: true}
+        query:
+          allOf:
+          - $ref: '#/components/schemas/OrderQuery'
+          nullable: true
+        returned_count: {type: integer, minimum: 0, maximum: 3}
+      description: 单笔最多一项、摘要最多三项；明确不可见纯查询仍404。无has_more／next_cursor／page_offset／snapshot_at／total_count；不为总数额外COUNT。
     ApiError:
       type: object
       additionalProperties: false
@@ -577,6 +716,7 @@ components:
           - CONVERSATION_NOT_FOUND
           - REQUEST_ID_CONFLICT
           - REVISION_CONFLICT
+          - SUPPORT_CONTRACT_CHANGED
           - PAYLOAD_TOO_LARGE
           - SUPPORT_UNAVAILABLE
           - SUPPORT_STORAGE_UNAVAILABLE
@@ -612,6 +752,36 @@ components:
         updated_at:
           type: string
           format: date-time
+    RecommendationTaskSelection:
+      type: object
+      additionalProperties: false
+      required: [task_id, expected_revision]
+      description: 仅独立任务启用时接受，参与请求哈希。本人同咨询目标、生命周期和预期版本由服务端复验，过期版本409；不与bundle_selection同时使用。
+      properties:
+        task_id:
+          type: string
+          format: uuid
+        expected_revision:
+          type: integer
+          minimum: 1
+    RecommendationTaskSummary:
+      type: object
+      additionalProperties: false
+      required: [id, title, revision, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          minLength: 1
+          maxLength: 80
+        revision:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [pending, completed, cancelled, expired]
     ConversationHistory:
       type: object
       additionalProperties: false
@@ -626,6 +796,17 @@ components:
         revision:
           type: integer
           minimum: 0
+        task_summary:
+          allOf:
+          - $ref: '#/components/schemas/RecommendationTaskSummary'
+          nullable: true
+        task_directory:
+          type: array
+          maxItems: 5
+          items:
+            $ref: '#/components/schemas/RecommendationTaskSummary'
+        task_directory_truncated:
+          type: boolean
         title:
           type: string
         turn_count:
@@ -668,7 +849,7 @@ components:
                 properties:
                   answer:
                     type: string
-                description: 兼容旧轮次响应，不强制要求新增字段；展示前执行本版本输出脱敏，不据此改写原存储或计算新订单状态。
+                description: 新契约已提交轮次的安全响应快照，actions及order_result遵守ChatSuccess同一约束；展示前再脱敏，不刷新业务状态，无旧响应协议转换。
 x-contract-examples:
 - id: EX-AI-003-01
   scenario: 纯查询不可见编号
@@ -697,3 +878,21 @@ x-contract-examples:
     error: 偏好服务暂不可用
     error_code: MEMORY_STORAGE_UNAVAILABLE
     retryable: true
+- id: EX-AI-003-04
+  scenario: 两个业务页面入口
+  httpStatus: 200
+  body:
+    answer: 您可以进入订单中心或商品采购页面。
+    intent: navigation
+    intents: [navigation]
+    actions:
+    - {type: navigate, target: buyer_orders}
+    - {type: navigate, target: buyer_products}
+  note: 节选，正常成功控制字段仍必需；纯导航没有order_result。
+- id: EX-AI-003-05
+  scenario: 缺失或旧客户端契约
+  httpStatus: 409
+  body:
+    error: 智能客服已更新，请刷新页面后继续。
+    error_code: SUPPORT_CONTRACT_CHANGED
+    retryable: false

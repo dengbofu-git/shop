@@ -19,6 +19,8 @@ uv pip install --python .venv/Scripts/python.exe -r requirements.txt
 
 本机本轮解释器位于 `.scratch/runtime-py313/Scripts/python.exe`；启动器可通过 `-Python` 指向它。启动只运行开发服务器，不执行数据库迁移。启动器在端口被其他进程占用时停止，不能据此结束不明进程。
 
+2026-11-04起，上述preview入口先显式启动本项目全部Docker依赖（含OCR、重排序和监控），并将这些容器及共用Redis的restart设置为no。Docker Desktop启动不会自行启动本项目；模型预热期间持续输出等待项，全部就绪后才重启Web/MCP。详见[本地完整启动规格](sdd/architecture/local-startup.md)。首次安装仍须按Compose创建容器；该入口只启动已核实归属的现有容器，不自动创建新库或迁移。
+
 ## 兼容调整与边界
 
 - 正式运行统一使用PostgreSQL／`default`及其驱动，应用和Worker共用同一存储边界。数据库范围及验证见[PG-only证据](sdd/evidence/2026-11-03-postgresql-independence/verification.md)。

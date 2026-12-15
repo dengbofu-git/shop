@@ -1,0 +1,25 @@
+{
+  "status": "complete",
+  "completed_at": "2026-11-11T05:27:08.294530+00:00",
+  "business_path": "exact rules -> existing structured LLM -> full planner if extra requirements",
+  "business_source_modified": false,
+  "external_model_calls": 0,
+  "database_operations": 0,
+  "active_experiment_resources_remaining": 0,
+  "port_19082_listening": false,
+  "shared_reranker_preserved": true,
+  "tests_passed": 39,
+  "shared_reranker_image_id": "sha256:1bcd72b47e2f53cd5992e3eb83a02b658200311cae3822b63ea20b7aa26479fa",
+  "archives": [
+    {
+      "name": "budget-scope-classifier-ab.zip",
+      "sha256": "90a5b82f62a3adc963e06429ddf3735821a3ac6bc73342d8caa755a9b7c2da1d",
+      "source_files": 79
+    },
+    {
+      "name": "budget-scope-classifier-v2.zip",
+      "sha256": "d42917be2296555f7b61f6de1926e2d69e5898041461d632f91fb102201b7069",
+      "source_files": 194
+    }
+  ]
+}

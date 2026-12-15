@@ -15,11 +15,27 @@
         disliked_brands: document.getElementById('bs-pref-disliked-brands'),
         disliked_keywords: document.getElementById('bs-pref-disliked-keywords')
     };
-    var labels = { recommendation: '商品推荐', recommendation_explanation: '推荐理由', question_answering: '咨询问答', product_details: '商品详情', after_sales: '售后服务', clarification: '补充信息', multi_intent: '多任务', unavailable: '其他问题' };
-    var storageKey = 'support-conversation:' + (AuthStorage.getUser() || '');
+    var labels = { recommendation: '商品推荐', recommendation_explanation: '推荐理由', question_answering: '咨询问答', product_details: '商品详情', after_sales: '售后服务', navigation: '页面入口', clarification: '补充信息', multi_intent: '多任务', unavailable: '其他问题' };
+    var supportContract = 'focused-query-v1';
+    var storagePrefix = 'support-' + supportContract + ':';
+    var storageKey = storagePrefix + 'conversation:' + (AuthStorage.getUser() || '');
     var conversation = null;
     var pending = null;
     var selectedBundle = null;
+    var orderDisplayRevision = 0;
+    var orderChoiceButtons = [];
+    var selectedOrder = null;
+    var orderSelection = document.getElementById('bs-order-selection');
+    orderSelection.hidden = true;
+    var taskSummary = null;
+    var taskDirectory = [];
+    var taskDirectoryTruncated = false;
+    var taskSwitcher = document.getElementById('bs-task-switcher');
+    var taskToggle = document.getElementById('bs-task-toggle');
+    var taskPanel = document.getElementById('bs-task-options');
+    var taskPickerOpen = false;
+    var quickPrompts = document.getElementById('bs-quick-prompts');
+    var hasMessages = false;
     var busy = false;
     var activeStream = null;
     var composing = false;
@@ -48,10 +64,20 @@
     var olderCursor = null;
     var historyLoaded = false;
     var restoreBlocked = false;
+    var refreshRequired = false;
     var sessionTitle = '';
     var drafts = Object.create(null);
-    var hiddenHistoryKey = 'support-hidden-history:' + (identityUser || '');
+    var hiddenHistoryKey = storagePrefix + 'hidden-history:' + (identityUser || '');
     var hiddenHistory = new Set();
+    // These are the only persisted keys owned by the retired assistant client.
+    [sessionStorage, localStorage].forEach(function (storage) {
+        try {
+            for (var index = storage.length - 1; index >= 0; index--) {
+                var key = storage.key(index);
+                if (key && /^(support-conversation:|support-hidden-history:)/.test(key)) storage.removeItem(key);
+            }
+        } catch (_) { /* A blocked store must not prevent an empty consultation. */ }
+    });
     try {
         var savedHidden = JSON.parse(localStorage.getItem(hiddenHistoryKey) || '[]');
         if (Array.isArray(savedHidden)) savedHidden.forEach(function (id) { if (typeof id === 'string') hiddenHistory.add(id); });
@@ -69,6 +95,7 @@
             drafts = Object.create(null);
             cartOperations = Object.create(null);
             conversation = pending = null;
+            resetOrderContext();
             selectedBundle = null;
             historyCursor = olderCursor = null;
             input.value = '';
@@ -76,6 +103,7 @@
             preferenceStatus.textContent = '登录账号已变化，请刷新页面后继续。';
             historyList.textContent = '';
             messages.innerHTML = initialMessage;
+            hasMessages = false;
             sessionStorage.removeItem(storageKey);
             closeHistory();
             updateSession();
@@ -88,8 +116,50 @@
     }
 
     function ensureIdentity() {
+        if (refreshRequired) return false;
         try { checkIdentity(); return true; }
         catch (error) { return false; }
+    }
+
+    function requireRefresh() {
+        if (refreshRequired) return;
+        refreshRequired = restoreBlocked = true;
+        if (activeStream) activeStream.abort();
+        conversation = pending = selectedBundle = null;
+        resetOrderContext();
+        drafts = Object.create(null);
+        cartOperations = Object.create(null);
+        historyCursor = olderCursor = null;
+        historyLoaded = false;
+        input.value = '';
+        try { sessionStorage.removeItem(storageKey); } catch (_) { /* Refresh still remains required. */ }
+        messages.innerHTML = initialMessage;
+        hasMessages = false;
+        historyList.textContent = '';
+        closeHistory();
+        updateSession();
+        var notice = addMessage('智能客服已更新或原咨询已失效，请刷新页面后开始新咨询。旧问题不会自动重发。', 'assistant');
+        var refresh = document.createElement('a');
+        refresh.className = 'bs-navigation-link';
+        refresh.href = '/buyer_support.html';
+        refresh.textContent = '刷新智能客服';
+        notice.parentNode.appendChild(refresh);
+        conversationStatus.textContent = '请刷新页面后继续，旧问题不会自动重发。';
+        setBusy(false);
+    }
+
+    function initializeSupportContract(value) {
+        if (value !== 'focused-query-v1' && value !== 'recommendation-tasks-v1') return;
+        if (value === supportContract) return;
+        supportContract = value;
+        storagePrefix = 'support-' + supportContract + ':';
+        storageKey = storagePrefix + 'conversation:' + (identityUser || '');
+        hiddenHistoryKey = storagePrefix + 'hidden-history:' + (identityUser || '');
+        hiddenHistory = new Set();
+        try {
+            var saved = JSON.parse(localStorage.getItem(hiddenHistoryKey) || '[]');
+            if (Array.isArray(saved)) saved.forEach(function (id) { if (typeof id === 'string') hiddenHistory.add(id); });
+        } catch (_) { /* Contract initialization can still open a fresh consultation. */ }
     }
 
     async function api(path, method, data) {
@@ -97,10 +167,12 @@
         var token = AuthStorage.getToken();
         if (!token) throw new Error('请先登录后再使用智能客服。');
         var response;
+        var headers = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token };
+        if (/^(chat\/|conversations\/)/.test(path)) headers['X-Support-Contract'] = supportContract;
         try {
             response = await fetch('/v1/support/' + path, {
                 method: method || 'GET',
-                headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+                headers: headers,
                 body: data === undefined ? undefined : JSON.stringify(data)
             });
         } catch (networkError) { checkIdentity(); throw networkError; }
@@ -109,10 +181,16 @@
         try { result = await response.json(); }
         catch (parseError) { checkIdentity(); throw new Error('服务响应异常，请稍后重试。'); }
         checkIdentity();
+        if (path === 'preferences/' && !method && !conversation && !pending) {
+            initializeSupportContract(result.support_contract ||
+                (response.headers && response.headers.get('X-Support-Contract')));
+        }
         if (!response.ok) {
             var error = new Error(result.error || '暂时无法回答，请稍后重试。');
             error.status = response.status;
             error.errorCode = result.error_code || '';
+            if (typeof result.retryable === 'boolean') error.retryable = result.retryable;
+            if (error.errorCode === 'SUPPORT_CONTRACT_CHANGED' || error.errorCode === 'CONVERSATION_NOT_FOUND') requireRefresh();
             throw error;
         }
         return result;
@@ -155,8 +233,8 @@
     }
 
     function setBusy(value) {
-        busy = value || !sameIdentity();
-        if (busy) closeHistoryMenu(false);
+        busy = value || !sameIdentity() || refreshRequired;
+        if (busy) { closeHistoryMenu(false); closeTaskPicker(false); }
         send.disabled = busy || restoreBlocked;
         newConversation.disabled = busy;
         historyToggle.disabled = busy;
@@ -165,7 +243,85 @@
         historyOlder.disabled = busy;
         historyList.querySelectorAll('button').forEach(function (button) { button.disabled = busy; });
         messages.querySelectorAll('.bs-bundle-tabs button').forEach(function (button) { button.disabled = busy; });
+        renderTaskDirectory();
+        updateQuickPrompts();
     }
+
+    function validTaskSummary(value) {
+        return value && typeof value === 'object' && !Array.isArray(value) &&
+            typeof value.id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.id) &&
+            typeof value.title === 'string' && value.title.length > 0 && value.title.length <= 80 &&
+            Number.isSafeInteger(value.revision) && value.revision > 0 &&
+            ['pending', 'completed', 'cancelled', 'expired'].indexOf(value.status) >= 0;
+    }
+
+    function updateTaskDirectory(result) {
+        if (!Object.prototype.hasOwnProperty.call(result, 'task_directory')) return;
+        taskSummary = validTaskSummary(result.task_summary) ? result.task_summary : null;
+        taskDirectory = Array.isArray(result.task_directory) ?
+            result.task_directory.slice(0, 5).filter(validTaskSummary) : [];
+        taskDirectoryTruncated = result.task_directory_truncated === true;
+        renderTaskDirectory();
+    }
+
+    function closeTaskPicker(returnFocus) {
+        taskPickerOpen = false;
+        taskPanel.hidden = true;
+        taskToggle.setAttribute('aria-expanded', 'false');
+        if (returnFocus && !taskToggle.hidden && !taskToggle.disabled) taskToggle.focus();
+    }
+
+    function updateQuickPrompts() {
+        quickPrompts.hidden = !!conversation || hasMessages || busy || restoreBlocked || refreshRequired || !sameIdentity();
+    }
+
+    function renderTaskDirectory() {
+        taskPanel.textContent = '';
+        var available = taskDirectory.filter(function (task) {
+            return ['pending', 'completed'].indexOf(task.status) >= 0;
+        });
+        taskToggle.hidden = !conversation || available.length < 2 || refreshRequired || !sameIdentity();
+        taskSwitcher.hidden = taskToggle.hidden;
+        taskToggle.disabled = busy || restoreBlocked;
+        if (taskToggle.hidden) { closeTaskPicker(false); return; }
+        taskPanel.hidden = !taskPickerOpen;
+        taskToggle.setAttribute('aria-expanded', String(taskPickerOpen));
+        available.forEach(function (task) {
+            var button = document.createElement('button');
+            var isCurrent = taskSummary && taskSummary.id === task.id;
+            button.type = 'button';
+            button.textContent = task.title;
+            button.setAttribute('aria-pressed', String(!!isCurrent));
+            button.disabled = busy || restoreBlocked || !!isCurrent;
+            button.addEventListener('click', async function () {
+                if (busy || !ensureIdentity() || !conversation) return;
+                var draft = input.value;
+                var ownerConversation = conversation.conversation_id;
+                var succeeded = await submitQuestion('切换推荐任务', {task_id: task.id, expected_revision: task.revision});
+                if (!sameIdentity() || refreshRequired || !conversation || conversation.conversation_id !== ownerConversation) return;
+                if (!input.value || input.value === '切换推荐任务') input.value = draft;
+                if (succeeded) closeTaskPicker(true);
+            });
+            taskPanel.appendChild(button);
+        });
+        if (taskDirectoryTruncated) {
+            var notice = document.createElement('small');
+            notice.textContent = '要继续其他推荐，可在消息中说明。';
+            taskPanel.appendChild(notice);
+        }
+    }
+
+    taskToggle.addEventListener('click', function () {
+        if (busy || restoreBlocked || !ensureIdentity() || taskToggle.hidden) return;
+        closeHistory();
+        taskPickerOpen = !taskPickerOpen;
+        renderTaskDirectory();
+    });
+    taskSwitcher.addEventListener('keydown', function (event) {
+        if (event.key !== 'Escape' || !taskPickerOpen) return;
+        event.preventDefault();
+        closeTaskPicker(true);
+    });
 
     function addMessage(text, kind, container) {
         var item = document.createElement('div');
@@ -181,15 +337,270 @@
         return bubble;
     }
 
+    function clearOrderSelection() {
+        selectedOrder = null;
+        orderSelection.textContent = '';
+        orderSelection.hidden = true;
+    }
+
+    function resetOrderContext() {
+        clearOrderSelection();
+        orderChoiceButtons.forEach(function (button) { button.disabled = true; });
+        orderChoiceButtons = [];
+        orderDisplayRevision = 0;
+    }
+
+    var orderFields = {
+        payment_status: { label: '付款状态', values: {paid: '已付款', unpaid: '待付款', deposit_paid: '已付定金',
+            balance_due: '待付尾款', unknown: '暂无法确认'} },
+        shipping_status: { label: '发货状态', values: {not_shipped: '尚未发货', shipped: '已发货', unknown: '暂无法确认'} }
+    };
+    var orderStatusColors = {
+        待付款: 'waiting', 待付定金: 'waiting', 待付尾款: 'waiting', 待发货: 'waiting',
+        待收货: 'progress', 试用中: 'progress', 退货中: 'progress', 已付定金: 'progress',
+        订单完成: 'complete', 试用完成: 'complete'
+    };
+
+    function orderFieldValue(order, field) {
+        return Object.hasOwn(orderFields, field) && Object.hasOwn(orderFields[field].values, order[field]) ?
+            orderFields[field].values[order[field]] : '';
+    }
+
+    function compactOrderAnswer(answer, orderResult, hasOrderCenter) {
+        if (orderResult.status !== 'success' || typeof answer !== 'string') return null;
+        var query = orderResult.query || {};
+        var summaries = orderResult.orders.map(function (order) {
+            if (!order.reference || !order.created_date || !order.order_status) return '';
+            var line = order.reference + '（' + order.created_date + '）：' + order.order_status;
+            var field = orderFieldValue(order, query.topic);
+            if (field) line += '；' + orderFields[query.topic].label + '：' + field;
+            return line + '。';
+        });
+        if (summaries.includes('')) return null;
+        var paragraphs = answer.split(/\r?\n\r?\n/);
+        var orderIndex = paragraphs.findIndex(function (paragraph) {
+            var lines = paragraph.split(/\r?\n/);
+            return summaries.every(function (summary) { return lines.includes(summary); });
+        });
+        if (orderIndex === -1) return null;
+
+        // 只合并能与结构化结果逐条对应的摘要，保留同轮其他答复。
+        var notes = [];
+        var orderNotes = new Set(['订单状态以订单详情为准。', '付款状态依据订单业务状态解释，不代表独立的支付到账核验。']);
+        var date = query.filters && query.filters.created_date;
+        if (date) orderNotes.add('创建日期：' + date.start + ' 至 ' + date.end + '（北京时间，含首尾日期）。');
+        var centerNotice = '以上展示该范围内最近的' + summaries.length + '笔订单；完整浏览请进入订单中心。';
+        var remaining = paragraphs[orderIndex].split(/\r?\n/).filter(function (line) {
+            if (summaries.includes(line) || (hasOrderCenter && line === centerNotice)) return false;
+            if (!orderNotes.has(line)) return true;
+            notes.push(line);
+            return false;
+        });
+        paragraphs[orderIndex] = remaining.join('\n');
+        return {answer: paragraphs.filter(Boolean).join('\n\n'), notes: notes};
+    }
+
+    function showOrderCards(bubble, result, centerLink) {
+        var orders = result.order_result && result.order_result.orders;
+        var boundary = result.order_display_boundary || (Array.isArray(orders) && orders.length ? 'replace' : null);
+        var revision = result.revision;
+        if (boundary && Number.isInteger(revision) && revision >= orderDisplayRevision) {
+            resetOrderContext();
+            orderDisplayRevision = revision;
+        }
+        if (!Array.isArray(orders) || !orders.length) return false;
+
+        var topic = result.order_result.query && result.order_result.query.topic;
+        var cards = document.createElement('div');
+        cards.className = 'bs-order-list';
+        orders.forEach(function (order, index) {
+            if (!order || typeof order.detail_url !== 'string' || !/^\/buyer_orders\.html#support-order=os-[a-p]{64}$/.test(order.detail_url)) return;
+
+            var card = document.createElement('details');
+            card.className = 'bs-order-preview';
+            var summary = document.createElement('summary');
+            var title = document.createElement('span');
+            title.className = 'bs-order-title';
+            title.textContent = order.reference;
+            summary.appendChild(title);
+
+            var status = document.createElement('span');
+            status.className = 'bs-order-status';
+            status.dataset.tone = Object.hasOwn(orderStatusColors, order.order_status) ? orderStatusColors[order.order_status] : 'neutral';
+            status.textContent = order.order_status || '状态暂无法确认';
+            summary.appendChild(status);
+
+            var subline = document.createElement('span');
+            subline.className = 'bs-order-subline';
+            if (order.created_date) {
+                var date = document.createElement('time');
+                date.dateTime = order.created_date;
+                date.textContent = order.created_date;
+                subline.appendChild(date);
+            }
+            var requestedStatus = orderFieldValue(order, topic);
+            if (requestedStatus) {
+                var requested = document.createElement('span');
+                requested.className = 'bs-order-requested';
+                requested.textContent = orderFields[topic].label + '：' + requestedStatus;
+                subline.appendChild(requested);
+            }
+            if (subline.children.length) summary.appendChild(subline);
+            card.appendChild(summary);
+
+            var preview = document.createElement('div');
+            preview.className = 'bs-order-overview';
+            var facts = document.createElement('dl');
+            facts.className = 'bs-order-facts';
+            Object.keys(orderFields).forEach(function (field) {
+                var value = orderFieldValue(order, field);
+                if (!value || field === topic) return;
+                var fact = document.createElement('div');
+                var label = document.createElement('dt');
+                label.textContent = orderFields[field].label;
+                var detail = document.createElement('dd');
+                detail.textContent = value;
+                fact.appendChild(label);
+                fact.appendChild(detail);
+                facts.appendChild(fact);
+            });
+            if (facts.children.length) preview.appendChild(facts);
+
+            var actions = document.createElement('div');
+            actions.className = 'bs-order-actions';
+            var choose = document.createElement('button');
+            choose.type = 'button';
+            choose.className = 'bs-order-choose';
+            choose.textContent = '选中继续问';
+            choose.disabled = !Number.isInteger(revision) || revision !== orderDisplayRevision;
+            choose.addEventListener('click', function () {
+                if (busy || restoreBlocked || choose.disabled || revision !== orderDisplayRevision || !ensureIdentity()) return;
+                selectedOrder = {reference: '第' + (index + 1) + '笔订单', label: order.reference, revision: revision};
+                orderSelection.textContent = '';
+                var selection = document.createElement('span');
+                selection.textContent = '已选中 ' + order.reference;
+                orderSelection.appendChild(selection);
+                var clear = document.createElement('button');
+                clear.type = 'button';
+                clear.textContent = '取消选择';
+                clear.addEventListener('click', clearOrderSelection);
+                orderSelection.appendChild(clear);
+                orderSelection.hidden = false;
+                if (!input.value.trim()) input.value = '请查看这笔订单的状态';
+                input.focus();
+                delete card.dataset.hoverOpened;
+                card.open = false;
+            });
+            orderChoiceButtons.push(choose);
+            actions.appendChild(choose);
+            var link = document.createElement('a');
+            link.className = 'bs-order-link';
+            link.href = order.detail_url;
+            link.textContent = '打开订单详情';
+            link.setAttribute('aria-label', '查看' + order.reference + '的订单详情');
+            actions.appendChild(link);
+            preview.appendChild(actions);
+            card.appendChild(preview);
+            card.addEventListener('mouseenter', function () {
+                if (!card.open) {
+                    card.dataset.hoverOpened = 'true';
+                    card.open = true;
+                }
+            });
+            summary.addEventListener('click', function (event) {
+                // 悬停刚展开时，首次点击保持展开，防止原生 details 立即收起。
+                if (card.dataset.hoverOpened === 'true') {
+                    event.preventDefault();
+                    delete card.dataset.hoverOpened;
+                }
+            });
+            card.addEventListener('mouseleave', function () {
+                if (card.dataset.hoverOpened !== 'true' || card.contains(document.activeElement)) return;
+                delete card.dataset.hoverOpened;
+                card.open = false;
+            });
+            card.addEventListener('keydown', function (event) {
+                if (event.key !== 'Escape' || !card.open) return;
+                delete card.dataset.hoverOpened;
+                card.open = false;
+                summary.focus();
+            });
+            cards.appendChild(card);
+        });
+        if (!cards.children.length) return false;
+
+        var section = document.createElement('section');
+        section.className = 'bs-order-group';
+        var header = document.createElement('header');
+        header.className = 'bs-order-header';
+        var heading = document.createElement('h3');
+        heading.textContent = orders.some(function (order) { return order && /^近期订单/.test(order.reference); }) ?
+            '近期订单' : '订单查询结果';
+        section.setAttribute('aria-label', heading.textContent);
+        header.appendChild(heading);
+        if (centerLink) header.appendChild(centerLink);
+        section.appendChild(header);
+        section.appendChild(cards);
+
+        var display = cards.children.length === orders.length ?
+            compactOrderAnswer(result.answer, result.order_result, Boolean(centerLink)) : null;
+        if (display) {
+            bubble.textContent = display.answer;
+            bubble.hidden = !display.answer;
+            if (display.notes.length) {
+                var notes = document.createElement('div');
+                notes.className = 'bs-order-notes';
+                display.notes.forEach(function (text) {
+                    var note = document.createElement('p');
+                    note.textContent = text;
+                    notes.appendChild(note);
+                });
+                section.appendChild(notes);
+            }
+        }
+        bubble.parentNode.appendChild(section);
+        return true;
+    }
+
+    function resultLinks(actions) {
+        var links = new Map();
+        if (!Array.isArray(actions) || actions.length > 2) return links;
+        var targets = {
+            buyer_orders: { href: '/buyer_orders.html', label: '进入订单中心' },
+            buyer_products: { href: '/buyer_products.html', label: '进入商品采购' }
+        };
+        actions.forEach(function (action) {
+            if (!action || typeof action !== 'object' || Array.isArray(action) ||
+                Object.keys(action).length !== 2 || action.type !== 'navigate' || typeof action.target !== 'string' ||
+                !Object.hasOwn(targets, action.target) || links.has(action.target)) return;
+            var target = targets[action.target];
+            var link = document.createElement('a');
+            link.className = 'bs-navigation-link';
+            link.href = target.href;
+            link.textContent = target.label;
+            links.set(action.target, link);
+        });
+        return links;
+    }
+
     function showResult(bubble, result, historicalAt) {
         bubble.textContent = result.answer;
+        var links = resultLinks(result.compliance_blocked ? null : result.actions);
+        if (!result.compliance_blocked && showOrderCards(bubble, result, links.get('buyer_orders'))) {
+            links.delete('buyer_orders');
+        }
         var note = result.intents && result.intents.length ? result.intents.map(function (intent) { return labels[intent] || intent; }).join(' → ') : labels[result.intent] || '智能客服';
         if (result.pii_redacted) note += ' · 已脱敏';
         if (result.memory_used) note += ' · 使用了长期偏好';
-        if (historicalAt) note += ' · 历史记录 · ' + displayTime(historicalAt) + ' · 价格、库存和状态可能已变化';
-        var meta = document.createElement('small');
-        meta.textContent = note;
-        bubble.parentNode.appendChild(meta);
+        if (historicalAt) {
+            var history = '历史记录 · ' + displayTime(historicalAt);
+            note = bubble.hidden ? history + ' · 订单状态可能已变化' : note + ' · ' + history + ' · 价格、库存和状态可能已变化';
+        }
+        if (!bubble.hidden || historicalAt || result.pii_redacted || result.memory_used) {
+            var meta = document.createElement('small');
+            meta.textContent = note;
+            bubble.parentNode.appendChild(meta);
+        }
         if (result.knowledge_sources && result.knowledge_sources.length) {
             var sources = document.createElement('small');
             sources.className = 'bs-sources';
@@ -224,19 +635,12 @@
             bubble.parentNode.appendChild(sources);
         }
         if (result.compliance_blocked) return;
-        if (result.order_result && Array.isArray(result.order_result.orders)) {
-            var orderActions = document.createElement('div');
-            orderActions.className = 'bs-order-actions';
-            result.order_result.orders.forEach(function (order) {
-                if (typeof order.detail_url !== 'string' || !/^\/buyer_orders\.html#support-order=os-[a-p]{64}$/.test(order.detail_url)) return;
-                var link = document.createElement('a');
-                link.className = 'bs-order-link';
-                link.href = order.detail_url;
-                link.textContent = '查看' + order.reference;
-                link.setAttribute('aria-label', '查看' + order.reference + '的订单详情');
-                orderActions.appendChild(link);
-            });
-            if (orderActions.children.length) bubble.parentNode.appendChild(orderActions);
+        if (links.size) {
+            var navigation = document.createElement('nav');
+            navigation.className = 'bs-navigation-actions';
+            navigation.setAttribute('aria-label', '业务页面入口');
+            links.forEach(function (link) { navigation.appendChild(link); });
+            bubble.parentNode.appendChild(navigation);
         }
         if (showBundles(bubble, result, historicalAt)) return;
         if (result.recommendations && result.recommendations.length) {
@@ -407,6 +811,7 @@
         section.appendChild(tabs);
         section.appendChild(panel);
         bubble.parentNode.appendChild(section);
+        var answer = bubble.textContent;
         var active = Math.max(0, bundles.findIndex(function (bundle) { return bundle.bundle_id === result.primary_bundle_id; }));
         var buttons = bundles.map(function (bundle, index) {
             var button = document.createElement('button');
@@ -433,8 +838,8 @@
             if (result.presentation_version === 'bundles-v2' && bundle.summary) {
                 var summary = bundle.summary;
                 if (bundles.length > 1) summary += '\n可以切换下方方案，比较商品和购买件数。';
-                if (result.bundle_primary_answer && result.answer.indexOf(result.bundle_primary_answer) !== -1) {
-                    bubble.textContent = result.answer.replace(result.bundle_primary_answer, summary);
+                if (result.bundle_primary_answer && answer.includes(result.bundle_primary_answer)) {
+                    bubble.textContent = answer.replace(result.bundle_primary_answer, summary);
                 } else if (result.intent === 'recommendation') bubble.textContent = summary;
             }
             var cards = document.createElement('div');
@@ -557,6 +962,7 @@
                 sessionTitle = '';
                 input.value = '';
                 messages.innerHTML = initialMessage;
+                hasMessages = false;
                 try { sessionStorage.removeItem(storageKey); } catch (_) { /* The persisted hidden ID prevents automatic restore. */ }
                 conversationStatus.textContent = '可开始新咨询。';
             }
@@ -600,11 +1006,19 @@
     });
     document.addEventListener('pointerdown', function (event) {
         if (!historyMenu.contains(event.target)) closeHistoryMenu(false);
+        if (!taskSwitcher.contains(event.target)) closeTaskPicker(false);
     });
     window.addEventListener('resize', function () { closeHistoryMenu(false); });
     document.addEventListener('scroll', function () { closeHistoryMenu(false); }, true);
 
     function updateSession() {
+        if (!conversation) {
+            taskSummary = null;
+            taskDirectory = [];
+            taskDirectoryTruncated = false;
+            renderTaskDirectory();
+        }
+        updateQuickPrompts();
         currentLabel.textContent = conversation ? '当前咨询：' + (sessionTitle || '历史咨询') : '当前：新咨询';
         historyOlder.hidden = !conversation || !olderCursor;
         historyOlder.parentNode.hidden = historyOlder.hidden;
@@ -620,6 +1034,7 @@
     }
 
     function renderTurns(turns, prepend) {
+        if (turns.length) hasMessages = true;
         var fragment = document.createDocumentFragment();
         turns.forEach(function (turn) {
             addMessage(turn.message, 'user', fragment);
@@ -633,6 +1048,9 @@
         var result = await api('conversations/' + encodeURIComponent(id) + '/?limit=20');
         saveDraft();
         conversation = { conversation_id: result.conversation_id, revision: result.revision };
+        closeTaskPicker(false);
+        updateTaskDirectory(result);
+        resetOrderContext();
         sessionTitle = result.title;
         var draft = drafts[result.conversation_id];
         input.value = draft ? draft.text : '';
@@ -761,7 +1179,9 @@
         try {
             await loadConversation(saved.conversation_id);
         } catch (error) {
-            if (error.status === 404 || error.status === 401) {
+            if (error.errorCode === 'SUPPORT_CONTRACT_CHANGED' || error.status === 404) {
+                requireRefresh();
+            } else if (error.status === 401) {
                 sessionStorage.removeItem(storageKey);
                 conversation = null;
                 restoreBlocked = false;
@@ -782,24 +1202,25 @@
         form.requestSubmit(send);
     });
 
-    form.addEventListener('submit', async function (event) {
-        event.preventDefault();
-        var question = input.value.trim();
+    async function submitQuestion(question, taskSelection) {
         if (busy || restoreBlocked || !question) return;
         try { checkIdentity(); }
         catch (error) { return; }
         if (!AuthStorage.getToken()) { addMessage('请先登录后再使用智能客服。', 'assistant'); return; }
+        hasMessages = true;
         setBusy(true);
         input.value = '';
         addMessage(question, 'user');
         var waiting = addMessage('正在整理回复，请稍候…', 'assistant');
         try {
-            if (!pending || pending.message !== question) {
+            if (!pending || pending.message !== question ||
+                    JSON.stringify(pending.task_selection || null) !== JSON.stringify(taskSelection || null)) {
                 pending = { message: question, request_id: uuid() };
                 if (conversation) {
                     pending.conversation_id = conversation.conversation_id;
                     pending.expected_revision = conversation.revision;
-                    if (selectedBundle) pending.bundle_selection = Object.assign({}, selectedBundle);
+                    if (taskSelection) pending.task_selection = Object.assign({}, taskSelection);
+                    else if (selectedBundle) pending.bundle_selection = Object.assign({}, selectedBundle);
                 }
             }
             activeStream = new AbortController();
@@ -810,7 +1231,7 @@
             waiting.setAttribute('aria-busy', 'true');
             var hasAnswer = false;
             var result = await SupportStream.chat(pending, {
-                token: identityToken, signal: activeStream.signal, checkIdentity: checkIdentity,
+                token: identityToken, signal: activeStream.signal, checkIdentity: checkIdentity, contract: supportContract,
                 onStatus: function (text) {
                     streamStatus.textContent = hasAnswer ? text + '（本轮尚未保存）' : '';
                     if (!hasAnswer) waiting.textContent = text;
@@ -824,31 +1245,41 @@
                     messages.scrollTop = messages.scrollHeight;
                 }
             });
+            if (refreshRequired) return;
             if (!conversation) sessionTitle = question.replace(/\s+/g, ' ').slice(0, 60);
             conversation = { conversation_id: result.conversation_id, revision: result.revision };
+            updateTaskDirectory(result);
             sessionStorage.setItem(storageKey, JSON.stringify(conversation));
             pending = null;
             selectedBundle = null;
+            clearOrderSelection();
             showResult(waiting, result);
             updateSession();
             conversationStatus.textContent = '咨询已保存，可在“历史咨询”中找回。';
             historyLoaded = false;
+            return true;
         } catch (error) {
             if (!sameIdentity()) return;
+            if (error.errorCode === 'SUPPORT_CONTRACT_CHANGED' || error.errorCode === 'CONVERSATION_NOT_FOUND') {
+                requireRefresh();
+                return;
+            }
             waiting.textContent = error.message || '网络连接失败，请稍后重试。';
+            clearOrderSelection();
             input.value = question;
             conversationStatus.textContent = (error.errorCode || '').indexOf('MEMORY_STORAGE_') === 0 ?
                 '长期偏好服务异常；恢复后可继续当前咨询，无须新建对话。' :
                 '本轮未收到成功回复，可重试原问题或输入新问题。';
             // Keep the ID only for uncertain network/5xx outcomes, so a retry
             // can replay a possibly committed response without adding a turn.
-            if (error.status && error.status < 500) pending = null;
+            if (error.retryable === false || (error.status && error.status < 500)) pending = null;
             if (error.status === 404) selectedBundle = null;
             if (error.status === 409) {
                 pending = null;
                 try { await restoreConversation(); addMessage('会话已刷新，请重新发送问题。', 'assistant'); }
                 catch (restoreError) { addMessage(restoreError.message, 'assistant'); }
             }
+            return false;
         } finally {
             if (streamStatus) streamStatus.remove();
             waiting.removeAttribute('aria-busy');
@@ -858,17 +1289,31 @@
             messages.scrollTop = messages.scrollHeight;
             if (!historyPanel.hidden && !historyLoaded && sameIdentity()) loadHistory(true);
         }
+    }
+    form.addEventListener('submit', function (event) {
+        event.preventDefault();
+        var question = input.value.trim();
+        if (question && selectedOrder && selectedOrder.revision === orderDisplayRevision) {
+            question = '针对当前展示的' + selectedOrder.reference + '，' + question;
+            if (question.length > 1000) {
+                conversationStatus.textContent = '问题加上订单引用超过1000字，请缩短后发送。';
+                return;
+            }
+        }
+        return submitQuestion(question);
     });
 
     newConversation.addEventListener('click', function () {
         if (busy || !ensureIdentity()) return;
         saveDraft();
         conversation = null;
+        resetOrderContext();
         pending = null;
         selectedBundle = null;
         restoreBlocked = false;
         sessionStorage.removeItem(storageKey);
         messages.innerHTML = initialMessage;
+        hasMessages = false;
         sessionTitle = '';
         olderCursor = null;
         input.value = '';
@@ -882,6 +1327,7 @@
 
     historyToggle.addEventListener('click', function () {
         if (busy || !ensureIdentity()) return;
+        closeTaskPicker(false);
         if (!historyPanel.hidden) { closeHistory(); return; }
         historyPanel.hidden = false;
         historyToggle.setAttribute('aria-expanded', 'true');
@@ -897,6 +1343,19 @@
         if (!sameIdentity()) { try { checkIdentity(); } catch (error) { /* Page awaits refresh. */ } }
     });
     window.addEventListener('pagehide', function () { if (activeStream) activeStream.abort(); });
+    window.addEventListener('pageshow', async function (event) {
+        if (!event.persisted || !ensureIdentity() || !AuthStorage.getToken()) return;
+        // BFCache restores the old JavaScript heap. Validate the contract before
+        // allowing its draft or card references to be submitted again.
+        setBusy(true);
+        try { await api('conversations/?limit=1'); }
+        catch (error) {
+            if (!refreshRequired && sameIdentity()) {
+                restoreBlocked = true;
+                conversationStatus.textContent = '暂时无法确认咨询版本，请刷新页面后继续。';
+            }
+        } finally { setBusy(false); }
+    });
 
     function fillPreferences(values) {
         Object.keys(preferenceFields).forEach(function (field) {
@@ -920,15 +1379,17 @@
     }
     preferenceForm.addEventListener('submit', function (event) { event.preventDefault(); updatePreferences('PUT'); });
     document.getElementById('bs-clear-preferences').addEventListener('click', function () { updatePreferences('DELETE'); });
-    document.querySelectorAll('.bs-suggestions button').forEach(function (button) {
+    document.querySelectorAll('#bs-quick-prompts button').forEach(function (button) {
         button.addEventListener('click', function () { input.value = button.getAttribute('data-question') || ''; input.focus(); });
     });
 
     if (AuthStorage.getToken()) {
         setBusy(true);
-        restoreConversation().catch(function (error) { addMessage(error.message, 'assistant'); }).finally(function () { setBusy(false); });
         api('preferences/').then(function (result) { fillPreferences(result.preferences); })
-            .catch(function (error) { preferenceStatus.textContent = error.message; });
+            .catch(function (error) { preferenceStatus.textContent = error.message; })
+            .then(function () { return restoreConversation(); })
+            .catch(function (error) { addMessage(error.message, 'assistant'); })
+            .finally(function () { setBusy(false); });
     }
     document.getElementById('currency-select').addEventListener('change', function () {
         messages.querySelectorAll('[data-base-price]').forEach(function (node) {

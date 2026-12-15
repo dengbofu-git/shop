@@ -7,7 +7,7 @@ services:
       dockerfile: deploy/knowledge-worker/Dockerfile
     working_dir: /app
     init: true
-    restart: unless-stopped
+    restart: "no"
     # Django reads existing .env/.env.postgres from the read-only /app mount.
     # Do not let Compose reinterpret passwords or preserve dotenv quote syntax.
     environment:

@@ -57,6 +57,7 @@ class DataSession:
         self.memory = None
         self.memory_loaded = False
         self.retriever = None
+        self.task_binding = None
         self.config = AgentConfig(**self.grant['config'])
         self.order_context = OrderQueryContext(
             owner_id=self.grant['owner_id'], conversation_id=self.grant['conversation_id'],
@@ -88,7 +89,7 @@ class DataSession:
             if self.grant['mode'] == 'preview':
                 self.history = self.grant['preview_history']
             else:
-                self.history = recent_context(conversation)
+                self.history = recent_context(conversation, expected_revision=self.grant["revision"])
             selection = self.grant.get('selection')
             if selection and not select_bundle_context(user, conversation, self.history, selection):
                 raise AccessDenied('Invalid saved bundle selection')
@@ -101,6 +102,42 @@ class DataSession:
             self.memory = saved_preferences(user)
             self.memory_loaded = True
         return self.memory
+
+    def purchase_context(self, user, conversation):
+        """Reload a host-bound task's owned evidence, never model-supplied history."""
+        binding = self.task_binding
+        if not getattr(settings, 'SUPPORT_TASK_STATE_ENABLED', False) or binding is None:
+            return self.context(user, conversation)
+        fields = {'operation', 'task_id', 'task_revision', 'conversation_revision', 'legacy_source_turn_id'}
+        if (not isinstance(binding, dict) or set(binding) != fields
+                or type(binding['conversation_revision']) is not int
+                or binding['conversation_revision'] != self.grant['revision']):
+            raise AccessDenied('Invalid recommendation task handoff')
+        from .task_repository import load_task_context, TaskAccessDenied
+        history = self.context(user, conversation)
+        if binding['operation'] == 'create':
+            if binding['task_id'] is not None or binding['task_revision'] is not None:
+                raise AccessDenied('A new task cannot select a persisted identity')
+            source_id = binding['legacy_source_turn_id']
+            if source_id is None:
+                return history
+            if type(source_id) is not int or source_id <= 0 or user is None or conversation is None:
+                raise AccessDenied('Invalid legacy recommendation handoff')
+            context = load_task_context(user, conversation, history)
+            record = context.records.get(context.current_ref)
+            if record is None or not record.is_legacy or record.last_changed_turn_id != source_id:
+                raise AccessDenied('Legacy recommendation source changed')
+            return context.bind('use', context.current_ref).history
+        if (binding['operation'] != 'use' or binding['legacy_source_turn_id'] is not None
+                or type(binding['task_revision']) is not int or binding['task_revision'] <= 0
+                or user is None or conversation is None):
+            raise AccessDenied('A product query requires a selected recommendation task')
+        try:
+            context = load_task_context(user, conversation, history, selection={
+                'task_id': binding['task_id'], 'expected_revision': binding['task_revision']})
+            return context.bind('use', context.current_ref).history
+        except TaskAccessDenied as exc:
+            raise AccessDenied('Recommendation task outside the authorized conversation') from exc
 
     def invoke(self, tool, arguments, bridge_spans=()):
         # Read and verify the private message before trusting trace association.
@@ -125,6 +162,7 @@ class DataSession:
             args = ARGUMENTS[tool].model_validate(arguments)
             with agent_span('mcp.backend.authorize'):
                 user, conversation = self.authorize()
+            self.task_binding = private.get('task_binding')
             if tool == 'search_knowledge':
                 allocated = private.get('model_budget')
                 if not isinstance(allocated, dict):
@@ -155,7 +193,7 @@ class DataSession:
             names = set(Catalog.objects.values_list('name', flat=True))
             return envelope(data={'valid': all(CATEGORY_ALIASES.get(v.casefold(), v) in names for v in args.categories)})
         if tool in ('search_products', 'recommend_bundle'):
-            history = self.context(user, conversation)
+            history = self.purchase_context(user, conversation)
             memory = self.memory if self.memory_loaded else None
             soft_dislikes = {field: memory['preferences'].get('disliked_' + field, [])
                              for field in ('categories', 'brands', 'keywords')} if memory else None

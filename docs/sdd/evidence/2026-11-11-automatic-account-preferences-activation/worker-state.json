@@ -1,0 +1,15 @@
+{
+  "observed_at": "2026-11-11T08:57:08.809511+00:00",
+  "enabled": true,
+  "task_state_enabled": true,
+  "pending_migrations": 0,
+  "profile_states": 7,
+  "job_counts": [
+    {
+      "source_type": "behavior",
+      "status": "done",
+      "count": 7
+    }
+  ],
+  "audit_counts": []
+}

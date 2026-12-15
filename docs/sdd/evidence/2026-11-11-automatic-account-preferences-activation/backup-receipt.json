@@ -1,0 +1,16 @@
+{
+  "database": "tea_saas_unified_20261102",
+  "system_identifier": "7695676255368507431",
+  "consistent_export_snapshot": true,
+  "archive": "before-profile-0005.dump",
+  "archive_bytes": 1568167,
+  "archive_sha256": "ee7046f52ad592fa21348cf99122a38d7cb5348880d933605f89a2240c9c9f6a",
+  "restored_tables": 80,
+  "restored_rows": 8517,
+  "all_content_equal": true,
+  "restore_ownership_acl_tested": false,
+  "backup_retains_owner_acl": true,
+  "restore_container_id": "10faa38c944843dbf89e986b6a6f6517bbdd8e45d04d16e52d4e1b78c416ea3e",
+  "restore_port": 23264,
+  "restore_database": "profile_restore"
+}

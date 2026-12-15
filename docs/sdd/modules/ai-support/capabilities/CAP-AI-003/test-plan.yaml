@@ -1,10 +1,12 @@
 schemaVersion: '0.2'
 capabilityId: CAP-AI-003
-specVersion: 0.3.0
+specVersion: 0.4.0
 status: partial-evidence
 currentEvidence:
-  record: docs/sdd/evidence/2026-10-30-rule-implementation/verification.md
-  scope: 新增明确偏好混合故障/回放及Redis当前页映射，保留权限与任务依赖回归；完整AC和真实浏览器未全部验收
+  record: docs/sdd/evidence/2026-11-05-focused-navigation/verification.md
+  scope: 2026-11-05阶段集成642项、最终边界74项、前端163项及真实Web/MCP通过；限定清理及本机启用另记；完整浏览器AC未逐条验收
+historicalEvidence:
+- docs/sdd/evidence/2026-10-30-rule-implementation/verification.md
 testScope:
 - id: TEST-AI-003-01
   type: synthetic-task-integration
@@ -24,7 +26,14 @@ testScope:
   - AC-AI-003-13
   - AC-AI-003-14
   - AC-AI-003-15
-  work: 伪造模型和依赖，核对纯任务、混合、偏好故障、位置映射及响应投影；不调用真实服务
+  - AC-AI-003-16
+  - AC-AI-003-17
+  - AC-AI-003-18
+  - AC-AI-003-19
+  - AC-AI-003-20
+  - AC-AI-003-21
+  - AC-AI-003-22
+  work: 合成模型与依赖验证单笔／三笔日期摘要、浏览焦点、两导航顺序去重、坏参数局部澄清、预算隔离、推荐保留、映射边界和JSON／SSE／历史一致性；直接原生MCP拒绝旧all／page，生成schema同版；不调用真实模型
   result: not-executed
 - id: TEST-AI-003-02
   type: real-component-isolated
@@ -33,7 +42,11 @@ testScope:
   - AC-AI-003-09
   - AC-AI-003-12
   - AC-AI-003-15
-  work: 隔离PostgreSQL/default及Redis，使用tea_saas.pg_test_settings及显式临时PG端口／凭据，验证真实锁、必要及可选依赖故障、完整／部分提交及重放
+  - AC-AI-003-18
+  - AC-AI-003-19
+  - AC-AI-003-20
+  - AC-AI-003-23
+  work: 隔离PostgreSQL/default及专用Redis，使用tea_saas.pg_test_settings及显式临时目标；验证锁／幂等／revision、日期交集、私有三项映射TTL／提交序列／失败边界。冻结旧链于提交前，证明无conversation_id／SSE／MCP不能清后复活；清理前后核对受保护数据、旧ID集合与专属键数量，中断续跑不误删新咨询
   result: not-executed
   blockedBy:
   - Q-011
@@ -44,13 +57,17 @@ testScope:
   - AC-AI-003-10
   - AC-AI-003-13
   - AC-AI-003-14
-  work: 捕获真实提示词与输出投影，合成身份及页面状态；窄屏、翻页、恢复、账号切换和移出恢复
+  - AC-AI-003-16
+  - AC-AI-003-21
+  - AC-AI-003-23
+  work: 捕获模型／JSON／SSE／保存／遥测投影；真实浏览器键盘与窄屏验证普通推荐及方案入口、固定URL拒绝、匿名订单重新鉴权、返回咨询、同版草稿保留、契约失配和BFCache、旧key仅助手范围、新namespace恢复、历史列表及轮次分页、账号切换与移出恢复
   result: not-executed
 execution:
-  businessTests: not-executed-in-this-document-change
-  realModel: not-authorized-by-spec-review
-  businessDatabase: no-write-or-migration
+  businessTests: pending-current-round-evidence
+  realModel: separately-record-authorized-scope-and-results
+  businessDatabase: activation-and-chat-cleanup-require-explicit-target-and-separate-receipt
 completionCriteria:
 - 绑定规格、源码、环境和覆盖AC
 - 真实组件结果与SQLite分开
 - 技术评审、保留和上线分别记录
+- 清理与启用分别登记目标、冻结范围、删除／保留数量、旧ID核对及Web／MCP／worker／前端资源契约版本；不能把单元通过写成已启用

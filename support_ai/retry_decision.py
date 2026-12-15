@@ -7,7 +7,6 @@ from typing import Literal
 from langchain_core.prompts import ChatPromptTemplate
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .grounding import prepare_evidence
 from .pii import redact
 from .query_rewrite import FACETS, SUBJECTS, concepts, has_alias, normalize_text
 
@@ -16,7 +15,7 @@ SEMANTIC_RETRY_REVISION = 'v1'
 
 
 _COMPARE = re.compile(
-    r'比较|对比|区别|差异|不同|不一样|差在哪|分别|各自|'
+    r'比较|对比|区别|差别|差异|不同|不一样|差在哪|分别|各自|'
     r'\b(?:compar(?:e|ison)|contrast|differ(?:s|ence|ences)?|versus|vs|respectively)\b|'
     r'مقارنة|قارن|الفرق|اختلاف|يختلف|على حدة', re.I)
 _COORDINATION = re.compile(r'和|与|及|、|并|分别|\band\b|\balong with\b|[،,]|\sو\s*\S', re.I)
@@ -30,7 +29,7 @@ _CHINESE = re.compile(r'[\u4e00-\u9fff]')
 _LINK_OR_MARKUP = re.compile(r'https?://|<[^>]+>|\x60\x60\x60', re.I)
 # Residual words outside these question frames may be meaningful qualifiers.
 _CHINESE_FRAME = re.compile(
-    r'比较|对比|有什么|有何|什么|区别|差异|不同|不一样|差在哪|哪里|分别|各自|一下|请问|请|两者|两种|在|上|的|与|和|及')
+    r'比较|对比|有什么|有何|什么|区别|差别|差异|不同|不一样|差在哪|哪里|分别|各自|一下|请问|请|两者|两种|在|上|的|与|和|及')
 _WORD_FRAME = frozenset(
     'a an are and between compare comparison contrast could differ differs difference differences do does '
     'each explain for how in is of on please respectively tell the their to versus vs what would '
@@ -94,6 +93,60 @@ def needs_semantic_review(query):
                 or (len(facets) > 1 and (_COMPARE.search(question) or _COORDINATION.search(question))))
 
 
+SERVING_ORDER = '待客时茶和咖啡的上桌顺序'
+PROCESS_TIMING = '闷黄的温度范围和时长'
+_COFFEE = ('咖啡', 'coffee', 'قهوة', 'القهوة')
+_TEA = ('茶', 'tea', 'شاي', 'الشاي')
+_ORDER = re.compile(
+    r'先|后|顺序|次序|随后|接着|\b(?:first|before|after|follow(?:ed|s)?|later|order|sequence|then)\b|'
+    r'أول|قبل|بعد|ثم|ترتيب', re.I)
+_TEMPERATURE = re.compile(r'温度|摄氏|°\s*[cf]|\b(?:temperature|degrees)\b|حرارة', re.I)
+_DURATION = re.compile(r'时长|多久|分钟|小时|\b(?:duration|minutes?|hours?)\b|مدة|دقائق|ساعات', re.I)
+_TEMPERATURE_VALUE = re.compile(r'\d\s*(?:°\s*[cf]|摄氏度|度|degrees\b|درجة)', re.I)
+_DURATION_VALUE = re.compile(r'\d\s*(?:分钟|小时|天|(?:min(?:utes?)?|hours?|hrs?|days?)\b|دقائق|ساعات)', re.I)
+
+
+def addresses_focus(text, focus):
+    if focus == SERVING_ORDER:
+        return (any(has_alias(text, alias) for alias in _TEA)
+                and any(has_alias(text, alias) for alias in _COFFEE)
+                and bool(_ORDER.search(text)))
+    if focus == PROCESS_TIMING:
+        text = normalize_text(text)
+        return bool(_TEMPERATURE_VALUE.search(text) and _DURATION_VALUE.search(text))
+    return True
+
+
+def answer_targets(query):
+    """Derive answer requirements from the question, independently of any retry."""
+    if not needs_semantic_review(query):
+        return []
+    question = normalize_text(query)
+    subjects, facets = _focus_scope(question)
+    targets = []
+    clauses = []
+    for sentence in re.split(r'[?？。;；!！]', question):
+        parts = re.split(r'[,،]|和|与|\band\b', sentence, flags=re.I)
+        if all(concepts(part, SUBJECTS) and concepts(part, FACETS) for part in parts):
+            clauses.extend(parts)
+        else:
+            clauses.append(sentence)
+    for clause in clauses:
+        clause_subjects = [key for key in concepts(clause, SUBJECTS) if key in subjects]
+        clause_facets = [key for key in concepts(clause, FACETS) if key in facets]
+        if 'culture' in facets and addresses_focus(clause, SERVING_ORDER):
+            targets.extend((key, 'culture', SERVING_ORDER) for key in (clause_subjects or subjects)
+                           if not key.endswith('_tea'))
+            # A question about the order of service is its own culture requirement.
+            clause_facets = [key for key in clause_facets if key != 'culture']
+        if 'yellow_tea' in clause_subjects and '闷黄' in clause and _TEMPERATURE.search(clause) and _DURATION.search(clause):
+            targets.append(('yellow_tea', 'processing', PROCESS_TIMING))
+        if len(clause_subjects) > 1 and len(clause_facets) > 1 and not _COMPARE.search(clause):
+            continue
+        targets.extend((key, facet, '') for key in (clause_subjects or subjects) for facet in clause_facets)
+    return list(dict.fromkeys(targets))[:6]
+
+
 def _language(question):
     if _CHINESE.search(question):
         return 'zh'
@@ -147,6 +200,8 @@ def build_focused_query(original, decision):
 
 
 def decide_retry(model, query, evidence, *, context_chars=12000):
+    from .grounding import prepare_evidence
+
     question = normalize_text(redact(query))
     subjects, facets = _focus_scope(question)
     passages = prepare_evidence(evidence, context_chars)

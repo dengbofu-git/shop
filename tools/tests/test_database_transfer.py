@@ -3,11 +3,12 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 import hashlib
 import json
 
-from tools.database_transfer import canonical_value, decode_value, validate_archive, TransferError, content_digest
+from tools.database_transfer import canonical_value, decode_value, validate_archive, TransferError, content_digest, ordered_tables, import_plan
 
 
 class TransferContractTests(unittest.TestCase):
@@ -43,3 +44,26 @@ class TransferContractTests(unittest.TestCase):
             self.assertEqual(validate_archive(path)['tables'][0]['rows'],1)
             (path/'fixture.jsonl').write_bytes(b'[2]\n')
             with self.assertRaises(TransferError):validate_archive(path)
+
+
+class TransferDependencyTests(unittest.TestCase):
+    def test_dag_order_is_stable_and_keeps_parent_before_children(self):
+        tables = [{'table':'child', 'dependencies':['parent']},
+                  {'table':'z_unrelated', 'dependencies':[]},
+                  {'table':'parent', 'dependencies':[]}]
+        self.assertEqual([t['table'] for t in ordered_tables(tables)],
+                         ['parent', 'z_unrelated', 'child'])
+        self.assertEqual(tables[0]['dependencies'], ['parent'])
+
+    def test_unknown_cycle_still_requires_explicit_design(self):
+        first = SimpleNamespace(_meta=SimpleNamespace(db_table='first', local_fields=[]))
+        second = SimpleNamespace(_meta=SimpleNamespace(db_table='second', local_fields=[]))
+        first._meta.local_fields.append(SimpleNamespace(is_relation=True,
+            remote_field=SimpleNamespace(model=second)))
+        second._meta.local_fields.append(SimpleNamespace(is_relation=True,
+            remote_field=SimpleNamespace(model=first)))
+        tables = [{'table':'first', 'dependencies':['second']},
+                  {'table':'second', 'dependencies':['first']}]
+        with self.assertRaisesRegex(TransferError, 'Cyclic table dependencies'):
+            import_plan(tables, {'first':first, 'second':second})
+        self.assertEqual(tables[0]['dependencies'], ['second'])

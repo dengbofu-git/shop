@@ -4,9 +4,6 @@ from datetime import date, datetime, time, timedelta
 from typing import Optional
 
 from django.utils import timezone
-from django.utils.dateparse import parse_datetime
-from django.utils.crypto import salted_hmac, constant_time_compare
-from django.core import signing
 from pydantic import ValidationError
 from zoneinfo import ZoneInfo
 
@@ -15,12 +12,10 @@ from orders.support_links import support_order_reference
 from users.models import UserProfile
 
 from .context import HISTORY_HOURS
-from .models import SupportConversation, SupportTurn
+from .models import SupportConversation
 from .order_contracts import REFERENCES, OrderQuery, OrderQueryResult, validate_order_query
 
 
-PAGE_SIZE = 20
-CURSOR_SALT = 'support-order-results-v1'
 ORDER_TIMEZONE = ZoneInfo('Asia/Shanghai')
 
 
@@ -35,7 +30,6 @@ class OrderQueryContext:
     selected_order_id: str = field(default='', init=False, repr=False)
     not_queryable: bool = field(default=False, init=False)
     conversation_missing: bool = field(default=False, init=False)
-    previous_page: dict = field(default_factory=dict, repr=False)
     navigation_tokens: dict = field(default_factory=dict, init=False, repr=False)
     pending_order_page: object = field(default=None, init=False, repr=False)
 
@@ -55,37 +49,16 @@ def attach_order_links(response, context):
     return dict(response, order_result=dict(result, orders=orders))
 
 
-def _result(status, answer, orders=None, queried_at=None, **pagination):
+def _result(status, answer, orders=None, queried_at=None, **metadata):
     return OrderQueryResult.model_validate({'status': status,
         'data': {'answer': answer, 'orders': orders or [], 'queried_at': queried_at,
-                 'returned_count': len(orders or []), **pagination}}).model_dump()
+                 'returned_count': len(orders or []), **metadata}}).model_dump()
 
 
-def _cursor_owner(owner_id):
-    return salted_hmac(CURSOR_SALT, str(owner_id), algorithm='sha256').hexdigest()
-
-
-def _next_page(context, query):
-    previous = context.previous_page
-    if context.conversation_id:
-        stored = SupportTurn.objects.filter(conversation_id=context.conversation_id,
-            user_id=context.owner_id, created_at__gte=timezone.now() - timedelta(hours=HISTORY_HOURS),
-            response__has_key='order_result').order_by('-sequence').values_list('response', flat=True).first()
-        previous = stored.get('order_result', {}) if stored else {}
-    if not previous.get('has_more') or not previous.get('next_cursor'):
-        raise ValueError('没有可继续的订单分页，请重新查询全部订单或指定日期范围。')
-    try:
-        data = signing.loads(previous['next_cursor'], salt=CURSOR_SALT, max_age=86400)
-        base = query.model_copy(update={'page': 'first'}).model_dump()
-        snapshot = parse_datetime(data['snapshot_at'])
-        offset = data['offset']
-        if (not constant_time_compare(data['owner'], _cursor_owner(context.owner_id))
-                or data['query'] != base or type(offset) is not int or offset < PAGE_SIZE
-                or snapshot is None or not timezone.is_aware(snapshot)):
-            raise ValueError('Invalid cursor binding')
-    except (signing.BadSignature, KeyError, TypeError, ValueError):
-        raise ValueError('订单分页已失效或查询条件已改变，请重新查询。') from None
-    return offset, snapshot
+def _invalid_reference(context, message):
+    context.pending_order_page = {'ids': []}
+    context.binding_changed, context.selected_order_id = True, ''
+    return _result('needs_clarification', message)
 
 
 def binding_for_commit(owner_id, order_id):
@@ -153,7 +126,7 @@ def query_orders(query, context, request):
             from .order_page import load
             page = load(user.pk, context.conversation_id)
             if not page or len(page['ids']) != 1:
-                return _result('needs_clarification', '当前没有唯一有效的所选订单，请明确当前页序号或重新查询。')
+                return _invalid_reference(context, '当前没有唯一有效的所选订单，请明确当前展示序号或重新查询。')
             selected_id = page['ids'][0]
         else:
             selected_id = bound_id
@@ -161,7 +134,7 @@ def query_orders(query, context, request):
         from .order_page import load
         page = load(user.pk, context.conversation_id)
         if not page or selector.position > len(page['ids']):
-            return _result('needs_clarification', '当前页订单序号已失效或不明确，请重新查询订单列表。')
+            return _invalid_reference(context, '当前展示订单序号已失效或不明确，请重新查询订单列表。')
         selected_id = page['ids'][selector.position-1]
     orders = OrderInfo.objects.filter(user_profile_id=user.pk, buyer_hidden=False)
     if selected_id:
@@ -171,41 +144,26 @@ def query_orders(query, context, request):
         start = datetime.combine(date.fromisoformat(period.start), time.min, tzinfo=ORDER_TIMEZONE)
         end = datetime.combine(date.fromisoformat(period.end) + timedelta(days=1), time.min, tzinfo=ORDER_TIMEZONE)
         orders = orders.filter(created_time__gte=start, created_time__lt=end)
-    offset, snapshot = 0, timezone.now()
-    if query.page == 'next':
-        try:
-            offset, snapshot = _next_page(context, query)
-        except ValueError as exc:
-            return _result('needs_clarification', str(exc))
-    pagination = {'query': query.model_dump()}
-    if selector.type == 'all':
-        orders = orders.filter(created_time__lte=snapshot)
-        pagination.update(total_count=orders.count(), page_offset=offset, snapshot_at=snapshot.isoformat())
-    limit = PAGE_SIZE if selector.type == 'all' else 3 if selector.type == 'recent' else 1
-    # SQL projection excludes recipient, address, phone, payment identifiers and
-    # child-order private text. Subtype states are read without N+1 lookups.
+    limit = 3 if selector.type == 'recent' else 1
+    # Select at most the displayed items. No count, cursor, offset or extra row.
     rows = list(orders.order_by('-created_time', '-order_id').values(
         'order_id', 'order_type', 'status', 'created_time',
-        'trialorder__status', 'presaleorder__status')[offset:offset + limit + (selector.type == 'all')])
-    has_more = selector.type == 'all' and len(rows) > limit
-    rows = rows[:limit]
-    context.pending_order_page = {'ids':[row['order_id'] for row in rows],
-                                  'query':query.model_dump(), 'snapshot_at':snapshot.isoformat()}
-    if has_more:
-        pagination.update(has_more=True, next_cursor=signing.dumps({
-            'owner': _cursor_owner(context.owner_id),
-            'query': query.model_copy(update={'page': 'first'}).model_dump(),
-            'offset': offset + limit, 'snapshot_at': snapshot.isoformat()}, salt=CURSOR_SALT, compress=True))
+        'trialorder__status', 'presaleorder__status')[:limit])
+    metadata = {'query': query.model_dump()}
     queried_at = timezone.now().isoformat()
     if not rows:
         context.not_queryable = selector.type == 'explicit'
-        if selector.type == 'position':
-            return _result('needs_clarification', '该序号对应的订单当前不可查询，请重新查询订单列表。')
-        result = _result('no_match', '未找到您可访问的匹配订单，请在“我的订单”中核对。', queried_at=queried_at, **pagination)
+        if selector.type == 'explicit':
+            return _result('no_match', '未找到可查询的订单。', queried_at=queried_at, **metadata)
+        if selected_id and not OrderInfo.objects.filter(
+                pk=selected_id, user_profile_id=user.pk, buyer_hidden=False).exists():
+            return _invalid_reference(context, '该引用对应的订单当前不可查询，请重新查询订单列表。')
+        context.pending_order_page = {'ids': []}
         context.binding_changed, context.selected_order_id = True, ''
-        return result
-    data = [_project(row, '匹配订单{}'.format(i + 1) if selector.type == 'all' else
-                     '近期订单{}'.format(i + 1) if selector.type == 'recent' else '当前所选订单')
+        return _result('no_match', '未找到此创建日期范围内可访问的匹配订单。',
+                       queried_at=queried_at, **metadata)
+    context.pending_order_page = {'ids': [row['order_id'] for row in rows]}
+    data = [_project(row, '近期订单{}'.format(i + 1) if selector.type == 'recent' else '当前所选订单')
             for i, row in enumerate(rows)]
     labels = {'paid': '已付款', 'unpaid': '待付款', 'deposit_paid': '已付定金', 'balance_due': '待付尾款',
               'not_shipped': '尚未发货', 'shipped': '已发货', 'unknown': '暂无法确认'}
@@ -215,17 +173,14 @@ def query_orders(query, context, request):
         if query.topic != 'order_status':
             detail += '；{}：{}'.format('付款状态' if query.topic == 'payment_status' else '发货状态', labels[order[query.topic]])
         lines.append('{}（{}）：{}。'.format(order['reference'], order['created_date'], detail))
-    if selector.type == 'all':
-        lines.append('共{}笔订单，本页第{}至{}笔。'.format(
-            pagination['total_count'], offset + 1, offset + len(data)))
-        if has_more:
-            lines.append('可回复“下一页”继续查看。')
+    if selector.type == 'recent':
+        lines.append('以上展示该范围内最近的{}笔订单；完整浏览请进入订单中心。'.format(len(data)))
     if query.topic == 'payment_status':
         lines.append('付款状态依据订单业务状态解释，不代表独立的支付到账核验。')
     lines.append('订单状态以订单详情为准。')
-    result = _result('success', '\n'.join(lines), data, queried_at, **pagination)
+    result = _result('success', '\n'.join(lines), data, queried_at, **metadata)
     context.navigation_tokens = {item['reference']: support_order_reference(user.pk, row['order_id'])
                                  for item, row in zip(data, rows)}
     context.binding_changed = True
-    context.selected_order_id = rows[0]['order_id'] if selector.type not in ('recent', 'all') else ''
+    context.selected_order_id = rows[0]['order_id'] if selector.type != 'recent' else ''
     return result

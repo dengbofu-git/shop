@@ -1,10 +1,12 @@
 /* SSE over an authenticated POST. No automatic reconnect or duplicate submission. */
 (function (root) {
     'use strict';
-    function failure(message, status, code) {
+    var contract = 'focused-query-v1';
+    function failure(message, status, code, retryable) {
         var error = new Error(message);
         error.status = status || 0;
         error.errorCode = code || '';
+        if (typeof retryable === 'boolean') error.retryable = retryable;
         return error;
     }
     function parser(deliver) {
@@ -39,7 +41,7 @@
             var response = await fetch('/v1/support/chat/', {
                 method: 'POST', signal: options.signal,
                 headers: { 'Content-Type': 'application/json', 'Accept': 'text/event-stream',
-                    'Authorization': 'Bearer ' + options.token },
+                    'Authorization': 'Bearer ' + options.token, 'X-Support-Contract': options.contract || contract },
                 body: JSON.stringify(data)
             });
             options.checkIdentity();
@@ -48,9 +50,9 @@
                 catch (_) { options.checkIdentity(); throw failure('服务响应异常，请稍后重试。'); }
                 options.checkIdentity();
                 if (!result || typeof result !== 'object' || Array.isArray(result)) throw failure('回复格式异常，请重试。');
-                if (!response.ok) throw failure(result.error || '暂时无法回答，请重试。', response.status, result.error_code);
+                if (!response.ok) throw failure(result.error || '暂时无法回答，请重试。', response.status, result.error_code, result.retryable);
                 if (typeof result.answer !== 'string') throw failure('回复格式异常，请重试。');
-                return result; // Compatibility with an older JSON server.
+                return result;
             }
             if (!response.body || !response.body.getReader) throw failure('当前浏览器不支持流式回复，请更新浏览器。');
             reader = response.body.getReader();
@@ -58,7 +60,7 @@
             var accept = parser(function (event, value) {
                 options.checkIdentity();
                 if (terminal) throw failure('回复结束标记异常，请重试。');
-                if (event === 'error') throw failure(value.error || '暂时无法回答，请重试。', value.status, value.error_code);
+                if (event === 'error') throw failure(value.error || '暂时无法回答，请重试。', value.status, value.error_code, value.retryable);
                 if (event === 'done') {
                     if (typeof value.answer !== 'string' || typeof value.conversation_id !== 'string' ||
                         !Number.isInteger(value.revision)) throw failure('回复保存信息异常，请重试。');

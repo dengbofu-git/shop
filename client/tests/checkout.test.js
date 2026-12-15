@@ -28,7 +28,7 @@ assert.equal(utils.request('?sku_id=12&buy_num=3').get('settlement_type'), '1');
 assert.throws(() => utils.request('?sku_id=12'));
 assert.throws(() => utils.request('?sku_id=12&buy_num=-1'));
 const payment = new URL('http://test/' + utils.payment({type: 1, sku: '12', count: '3'}, 9));
-assert.deepEqual(Object.fromEntries(payment.searchParams), {address_id: '9', settlement_type: '1', buy_count: '3', sku_id: '12'});
+assert.deepEqual(Object.fromEntries(payment.searchParams), {address_id: '9', settlement_type: '1', auto_pay: '1', buy_count: '3', sku_id: '12'});
 
 async function ui(saved, blocked = false, empty = false, noAddress = false) {
     const nodes = new Map(); let ready; let calls = 0;
@@ -68,7 +68,7 @@ async function ui(saved, blocked = false, empty = false, noAddress = false) {
     else {
         assert.equal(get('go_pay').disabled, false);
         get('go_pay').events.click();
-        assert.equal(context.location.href, 'payment.html?address_id=2&settlement_type=0');
+        assert.equal(context.location.href, 'payment.html?address_id=2&settlement_type=0&auto_pay=1');
         assert.equal(get('count').textContent, 4);
     }
 }

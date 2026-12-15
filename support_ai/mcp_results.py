@@ -1,5 +1,6 @@
 """Reject unprojected or malformed backend records before Agent consumption."""
 import math
+from uuid import UUID
 
 from .contracts import Preferences
 from .order_contracts import OrderQueryData
@@ -9,9 +10,9 @@ FORBIDDEN = frozenset({'password','secret','api_key','cost_price','market_price'
     'connection','sql','navigation_tokens'})
 PUBLIC_DETAILS = frozenset({'sku_id','product_name','specification','category','price','currency','price_basis',
     'currency_source','available_stock','stock_source','attributes'})
-HISTORY = frozenset({'turn_id','user_text','assistant_text','intent','budget_scope_evidence','dialogue_state',
+HISTORY = frozenset({'turn_id','user_text','assistant_text','intent','result_domains','budget_scope_evidence','dialogue_state',
     'product_references','recommendation_basis','recommendation_groups','explained_categories',
-    'recommendation_bundles','primary_bundle_id','selected_bundle_id'})
+    'recommendation_bundles','primary_bundle_id','selected_bundle_id','recommendation_task_id'})
 
 
 def public_tree(value, depth=0):
@@ -46,6 +47,15 @@ def validate_data(tool, data):
             raise ValueError('Invalid context projection')
         if any(not isinstance(row,dict) or set(row)-HISTORY for row in data['history']):
             raise ValueError('Unexpected history field')
+        for row in data['history']:
+            if 'recommendation_task_id' in row:
+                task_id = row['recommendation_task_id']
+                try:
+                    valid = isinstance(task_id, str) and str(UUID(task_id)) == task_id
+                except (ValueError, AttributeError):
+                    valid = False
+                if not valid or not (row.get('product_references') or row.get('recommendation_bundles')):
+                    raise ValueError('Invalid recommendation result identity')
     elif tool == 'get_saved_preferences':
         if set(data) != {'memory'}:
             raise ValueError('Invalid preference projection')

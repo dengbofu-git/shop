@@ -18,6 +18,8 @@ class SupportConversation(models.Model):
     # Application-only reference; never serialize the real order ID into Agent input.
     active_order_id = models.CharField(max_length=64, blank=True, default='')
     active_order_at = models.DateTimeField(null=True, blank=True)
+    active_task = models.ForeignKey('SupportTask', on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -38,6 +40,31 @@ class SupportTurn(models.Model):
         constraints = [
             models.UniqueConstraint(fields=['user', 'request_id'], name='support_request_unique'),
             models.UniqueConstraint(fields=['conversation', 'sequence'], name='support_sequence_unique'),
+        ]
+
+
+class SupportTask(models.Model):
+    """A committed recommendation need, scoped to one owned conversation."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    conversation = models.ForeignKey(SupportConversation, on_delete=models.CASCADE, related_name='tasks')
+    kind = models.CharField(max_length=30, default='recommendation')
+    title = models.CharField(max_length=80)
+    revision = models.PositiveIntegerField(default=1)
+    state = models.JSONField(default=dict)
+    expires_at = models.DateTimeField()
+    source_turn = models.ForeignKey(SupportTurn, on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name='+')
+    last_changed_turn = models.ForeignKey(SupportTurn, on_delete=models.SET_NULL, null=True, blank=True,
+                                          related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['conversation', 'updated_at', 'id'], name='support_task_directory')]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(revision__gte=1), name='support_task_revision_positive'),
+            models.CheckConstraint(condition=models.Q(kind='recommendation'), name='support_task_recommendation'),
         ]
 
 

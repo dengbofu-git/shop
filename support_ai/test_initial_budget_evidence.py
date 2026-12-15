@@ -36,6 +36,46 @@ def purchase(basis='unknown', currency_proof=True):
 class InitialBudgetEvidenceTests(TestCase):
     message = '给出3000块的茶叶推荐'
 
+    def test_default_automatic_quantities_do_not_require_invented_user_authorization(self):
+        raw = RecommendationIntent(action='SEARCH', required={'categories': ['红茶'],
+            'budget_max': '300', 'budget_mode': 'cap', 'currency': 'CNY', 'price_basis': 'total',
+            'quantity_policy': 'automatic'}, evidence=[
+                dict(field=field, value=value, source='CURRENT', quote=quote)
+                for field, value, quote in (
+                    ('required.categories', '红茶', '红茶'),
+                    ('required.budget_max', '300', '300元'),
+                    ('required.budget_mode', 'cap', '不超过'),
+                    ('required.currency', 'CNY', '300元'),
+                    ('required.price_basis', 'total', '整套总预算'),
+                    ('required.quantity_policy', 'automatic', '整套总预算不超过300元'))])
+        model = EvidenceModel(raw)
+        plan, _, _ = plan_turn(model, '推荐一套红茶，整套总预算不超过300元。', [], None)
+        self.assertEqual(plan.purchase.required.budget_max, '300.00')
+        self.assertEqual(plan.purchase.required.quantity_policy, 'automatic')
+        self.assertFalse(any(e.field == 'required.quantity_policy' for e in plan.purchase.evidence))
+        self.assertEqual(model.calls, ['SemanticPlan'])
+
+    def test_default_quantity_cleanup_keeps_forged_provenance_and_explicit_refusal_rejectable(self):
+        from .initial_purchase import normalize_planned_defaults
+        for evidence in (
+            dict(source='CONTEXT', source_id='foreign', quote='300元'),
+            dict(source='MEMORY', source_id='foreign', quote='300元'),
+            dict(source='CURRENT', source_id='foreign', quote='300元')):
+            raw = RecommendationIntent(action='SEARCH', required={'quantity_policy': 'automatic'}, evidence=[
+                dict(field='required.quantity_policy', value='automatic', **evidence)])
+            self.assertEqual(len(normalize_planned_defaults(raw, '总预算300元').evidence), 1)
+        with self.assertRaises(ValueError):
+            RecommendationIntent(action='SEARCH', required={'quantity_policy': 'automatic'}, evidence=[
+                dict(field='required.quantity_policy', value='automatic', source='CURRENT',
+                     context_turn_id='foreign', quote='300元')])
+        raw = RecommendationIntent(action='SEARCH', required={'quantity_policy': 'automatic'}, evidence=[
+            dict(field='required.quantity_policy', value='automatic', source='CURRENT', quote='自动配量')])
+        result = normalize_planned_defaults(raw, '不要自动配量')
+        self.assertEqual(len(result.evidence), 1)
+        from .contracts import validate_recommendation_intent
+        with self.assertRaises(ValueError):
+            validate_recommendation_intent(result, '不要自动配量', [], None)
+
     def test_unknown_scope_is_not_an_affirmative_fact_needing_a_quote(self):
         model = EvidenceModel(purchase())
         semantic, _, _ = plan_turn(model, self.message, [], None)

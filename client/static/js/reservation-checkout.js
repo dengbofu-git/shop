@@ -11,6 +11,7 @@
         var account={token:token,user:user};
         function sameAccount(){return win.AuthStorage.getToken()===account.token&&win.AuthStorage.getUser()===account.user;}
         var mode=doc.body.dataset.reservationMode,params=new URLSearchParams(win.location.search);
+        var autoPay=false;
         var button=doc.getElementById('pay_now'),amount=doc.getElementById('total_amount'),title=doc.getElementById('order_id');
         var status=doc.createElement('p');status.setAttribute('role','status');status.id='reservation-status';
         var list=doc.createElement('div');list.id='reservation-orders';title.parentNode.append(status,list);
@@ -31,20 +32,27 @@
             if(!response.ok||data.code!==200){var error=new Error(data.error||data.errmsg||'请求失败，请稍后重试');error.data=data;throw error;}
             return data.data;
         }
-        function showError(error){payUrl=null;message(error.message);var d=error.data||{};
+        function friendlyError(error){
+            var code=(error.data||{}).error_code;
+            if(code==='PAYMENT_NOT_CONFIGURED')return '暂时无法使用支付宝付款，请稍后再试或联系客服。';
+            if(code==='RESERVATION_COOLDOWN')return '请稍等片刻，再继续选购。';
+            if(code==='UNPAID_CHECKOUT_LIMIT')return '还有采购订单等待付款，请先付款或取消不需要的订单。';
+            return error.message||'暂时无法完成操作，请稍后重试。';
+        }
+        function showError(error){payUrl=null;var text=friendlyError(error);message(text);var d=error.data||{};
             if(['PAYMENT_GROUP_CHANGED','PAYMENT_REVIEW_REQUIRED','NO_PAYABLE_ORDERS','PAYMENT_NOT_CONFIGURED'].indexOf(d.error_code)!==-1){
-                recover(error.message,'返回我的订单');return;
+                recover(text,'返回我的订单');return;
             }
             if(d.error_code==='CHECKOUT_SKU_LIMIT'){
                 var cartLink=doc.createElement('a');cartLink.href='cart.html';cartLink.textContent='返回采购车减少勾选';status.append(' ',cartLink);
                 ready=false;finished=true;recoveryUrl='cart.html';label('返回采购车减少勾选');
             }
             if(d.error_code==='UNPAID_CHECKOUT_LIMIT'&&Number.isInteger(d.pending_checkout_groups)&&Number.isInteger(d.max_unpaid_checkouts)){
-                status.textContent+=' 当前有'+d.pending_checkout_groups+'次含有效未付预留的提交，最多'+d.max_unpaid_checkouts+'次；按一次提交统计，不按商家订单数统计。';
+                status.textContent+=' 您还有'+d.pending_checkout_groups+'次采购尚未付款。';
             }
             if(d.error_code==='RESERVATION_COOLDOWN'){
-                status.textContent+=(d.cooldown_reason==='timeout'?' 上次预留超时。':d.cooldown_reason==='cancel'?' 上次订单取消。':'');
-                if(d.cooldown_until&&Number.isFinite(Date.parse(d.cooldown_until)))status.textContent+=' 可恢复时间：'+new Date(d.cooldown_until).toLocaleString()+'。';
+                status.textContent+=(d.cooldown_reason==='timeout'?' 上次订单已超时。':d.cooldown_reason==='cancel'?' 上次订单已取消。':'');
+                if(d.cooldown_until&&Number.isFinite(Date.parse(d.cooldown_until)))status.textContent+=' 您可以在'+new Date(d.cooldown_until).toLocaleString()+'后继续购买。';
                 if(Number.isInteger(d.retry_after)&&d.retry_after>=0)status.textContent+=' 请等待'+d.retry_after+'秒后重新打开结算页面。';
             }
             if(['UNPAID_CHECKOUT_LIMIT','RESERVATION_COOLDOWN','UNPAID_ORDER_LIMIT','UNPAID_QUANTITY_LIMIT','UNPAID_AMOUNT_LIMIT','SKU_ALREADY_RESERVED'].indexOf(d.error_code)!==-1){
@@ -54,6 +62,14 @@
             if(d.error_code==='BULK_CONFIRMATION_REQUIRED'&&d.sku_id){var a=doc.createElement('a');a.href='product_details.html?skuid='+encodeURIComponent(d.sku_id);a.textContent='查看商品并联系商家';status.append(' ',a);}
         }
         var identity=requestId(win.location.search,function(){return win.crypto.randomUUID();});
+        if(mode==='create'&&params.get('auto_pay')==='1'&&win.sessionStorage){
+            try{
+                var key='tea_checkout_confirmed:'+identity.id;
+                var confirmed=JSON.parse(win.sessionStorage.getItem(key)||'null');
+                autoPay=!!confirmed&&confirmed.user===user&&confirmed.query===identity.query.toString();
+                win.sessionStorage.removeItem(key);
+            }catch(_){}
+        }
         if(mode==='create')win.history.replaceState(null,'',win.location.pathname+'?'+identity.query.toString());
         var payload={address_id:params.get('address_id'),settlement_type:params.get('settlement_type'),request_id:identity.id};
         if(payload.settlement_type==='1'){payload.sku_id=params.get('sku_id');payload.buy_count=params.get('buy_count');}
@@ -124,9 +140,10 @@
                     paymentReady(data,!!(checkoutId||data.payment_id||data.checkout_id));return;
                 }
                 ready=true;disable(false);clock();
+                if(autoPay)await submit({preventDefault:function(){}});
             }catch(error){
                 if(!active)return;if(!sameAccount()){discard();return;}
-                showError(error);if(!finished)recover(error.message,'返回我的订单');disable(false);
+                showError(error);if(!finished)recover(friendlyError(error),'返回我的订单');disable(false);
             }
         }
         async function submit(event){
@@ -150,6 +167,10 @@
                     var savedTotal=data.checkout_total_amount,total=Number(savedTotal);
                     amount.textContent=savedTotal!==null&&savedTotal!==undefined&&String(savedTotal).trim()!==''&&Number.isFinite(total)&&total>=0?'CNY '+total.toFixed(2):'—';
                     startClock(data.checkout_expires_at);
+                    if(autoPay){
+                        var prepared=await preparePayment();if(!active)return;
+                        if(paymentReady(prepared,true))goPay();
+                    }
                 }else recover('订单已保存，请在我的订单中查看。');
             }catch(error){
                 if(!active)return;if(!sameAccount()){discard();return;}showError(error);

@@ -140,11 +140,32 @@ $profileState = $profileStateText | ConvertFrom-Json
 if ($profileState.enabled -isnot [bool]) { throw 'Invalid profile runtime status; no service was stopped.' }
 # Detect conflicting/foreign profile trees before changing the existing services.
 $null = @(Get-ProfileWorkerTree @(Get-CimInstance Win32_Process) $entry)
+# Explicit project launch starts all Docker dependencies; no container recreation.
+& $runtimePython -X utf8 -u (Join-Path $PSScriptRoot 'dependencies.py') --phase infrastructure
+if ($LASTEXITCODE -ne 0) { throw 'Docker dependencies failed; existing backend was not stopped.' }
 # Check the selected runtime and databases before disturbing a running service.
 & $runtimePython -X utf8 -u $entry --env-file (ProjectPath $EnvFile) --postgres-env-file (ProjectPath $PostgresEnvFile) --media-root (ProjectPath $MediaRoot) --check
 if ($LASTEXITCODE -ne 0) { throw 'Runtime preflight failed; no service was stopped.' }
+& $runtimePython -X utf8 -u (Join-Path $PSScriptRoot 'dependencies.py') --phase worker
+if ($LASTEXITCODE -ne 0) { throw 'Knowledge worker failed; existing backend was not stopped.' }
 $recordRoot = Join-Path $projectRoot '.scratch/runtime'
 $metadataPath = Join-Path $recordRoot "preview-$Port.json"
+# Keep one workspace-owned expiry/cleanup process, reusing the existing launcher tree.
+$watchers = @(Get-CimInstance Win32_Process | Where-Object {
+    $_.Name -like 'python*' -and $_.CommandLine -like "*$projectRoot*" -and
+    $_.CommandLine -match 'watch_stock_reservations|--watch-reservations'
+})
+$watcherIds = @($watchers | ForEach-Object ProcessId)
+$watcherRoots = @($watchers | Where-Object { $_.ParentProcessId -notin $watcherIds })
+if ($watcherRoots.Count -gt 1) { throw 'Multiple reservation cleanup launchers found; no backend was stopped.' }
+if (!$watcherRoots.Count) {
+    New-Item -ItemType Directory -Path $recordRoot -Force | Out-Null
+    $watchArgs = $baseArgs + @('--watch-reservations')
+    $watcher = Start-Process -FilePath $runtimePython -ArgumentList $watchArgs -WorkingDirectory $projectRoot -WindowStyle Hidden -RedirectStandardOutput (Join-Path $recordRoot 'reservation-watch.out.log') -RedirectStandardError (Join-Path $recordRoot 'reservation-watch.err.log') -PassThru
+    Start-Sleep -Milliseconds 500
+    if ($watcher.HasExited) { throw 'Reservation cleanup exited; inspect reservation-watch.err.log.' }
+    $watcherPid = $watcher.Id
+} else { $watcherPid = $watcherRoots[0].ProcessId }
 $listeners = @(Get-NetTCPConnection -LocalPort $Port,$McpPort -State Listen -ErrorAction SilentlyContinue)
 if ($listeners.Count) {
     if (!$Restart -or !(Test-Path -LiteralPath $metadataPath)) { throw 'Port in use; no process was stopped.' }
@@ -173,7 +194,7 @@ $stamp = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')
 $stdout = Join-Path $recordRoot "backend-$stamp.out.log"
 $stderr = Join-Path $recordRoot "backend-$stamp.err.log"
 $started = Start-Process -FilePath $runtimePython -ArgumentList $baseArgs -WorkingDirectory $projectRoot -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
-$record = [ordered]@{launcher_pid=$started.Id;root=$projectRoot;runtime=$runtimePython;port=$Port;mcp_port=$McpPort;stdout=$stdout;stderr=$stderr;python_version='3.13';django_version='5.2'}
+$record = [ordered]@{launcher_pid=$started.Id;root=$projectRoot;runtime=$runtimePython;port=$Port;mcp_port=$McpPort;stdout=$stdout;stderr=$stderr;python_version='3.13';django_version='5.2';reservation_watcher_pid=$watcherPid}
 $record | ConvertTo-Json | Set-Content -LiteralPath $metadataPath -Encoding utf8
 $deadline = [DateTime]::UtcNow.AddSeconds(50)
 $httpHandler = [System.Net.Http.HttpClientHandler]::new()

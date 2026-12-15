@@ -9,11 +9,11 @@ function setup(fail=false) {
     function button(id){return {hidden:false,textContent:'',addEventListener(e,f){events[id+':'+e]=f;}};}
     const stored=new Map();let identity=true;
     const c={menuConversation:{id:'saved'},busy:false,hiddenHistory:new Set(),lastRemoved:null,
-        showingRemoved:false,hiddenHistoryKey:'support-hidden-history:buyerA',drafts:{},conversation:{conversation_id:'saved'},
+        showingRemoved:false,hiddenHistoryKey:'support-focused-query-v1:hidden-history:buyerA',drafts:{},conversation:{conversation_id:'saved'},
         historyDelete:button('remove'),historyUndo:button('undo'),historyRemoved:button('removed'),
         historyList:{children:rows,querySelectorAll:()=>rows.slice()},historyStatus:{textContent:''},
         conversationStatus:{textContent:''},historyRefresh:{focus(){}},input:{value:'draft'},messages:{innerHTML:'record'},
-        initialMessage:'new',storageKey:'support-conversation:buyerA',historyCursor:null,
+        initialMessage:'new',storageKey:'support-focused-query-v1:conversation:buyerA',historyCursor:null,
         localStorage:{setItem(k,v){if(fail)throw Error('quota');stored.set(k,v);}},
         sessionStorage:{getItem:()=>null,removeItem(){}},
         ensureIdentity:()=>identity,sameIdentity:()=>identity,closeHistoryMenu(){},saveDraft(){},updateSession(){},
@@ -25,10 +25,10 @@ function setup(fail=false) {
 test('remove is browser-only and undo persists restoration before refreshing history',async()=>{
     const a=setup();await a.events['remove:click']();
     assert(a.c.hiddenHistory.has('saved'));assert.equal(a.rows.length,0);
-    assert.equal(a.stored.get('support-hidden-history:buyerA'),'["saved"]');
+    assert.equal(a.stored.get('support-focused-query-v1:hidden-history:buyerA'),'["saved"]');
     assert.equal(a.c.historyUndo.hidden,false);
     await a.c.restoreHiddenHistory('saved');
-    assert.equal(a.c.hiddenHistory.size,0);assert.equal(a.stored.get('support-hidden-history:buyerA'),'[]');
+    assert.equal(a.c.hiddenHistory.size,0);assert.equal(a.stored.get('support-focused-query-v1:hidden-history:buyerA'),'[]');
     assert.deepEqual(a.calls,[true]);assert.equal(a.c.historyUndo.hidden,true);
 });
 test('quota failure keeps visible row, active conversation and current input',async()=>{

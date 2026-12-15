@@ -8,15 +8,18 @@ from .contracts import RecommendationOptions, RecommendationIntent, ProductRecom
 from .order_contracts import OrderQuery, rule_order_query
 from .recommendation_options import BASIC_TEA_TYPES, DESCRIBED_TEA_REFERENCE, ORDINAL, number, recommendation_options, tea_scope
 from .conversation_tasks import REASON_PATTERN, PREVIOUS_RECOMMENDATION
+from .navigation import NavigationTarget, navigation_mentions, task_segments
+from .model_context import model_context as _history_for_model
 
 
-Intent = Literal['recommendation', 'recommendation_explanation', 'question_answering', 'product_details', 'after_sales', 'clarification', 'greeting', 'system_help']
+Intent = Literal['recommendation', 'recommendation_explanation', 'question_answering', 'product_details', 'after_sales', 'navigation', 'clarification', 'greeting', 'system_help']
 TOOL_FOR_INTENT = {
     'recommendation': 'recommend_products', 'question_answering': 'introduce_tea',
     'product_details': 'get_product_details', 'after_sales': 'get_order_status',
     'clarification': 'ask_clarification',
     'recommendation_explanation': 'explain_recommendations',
     'greeting': 'greet_user', 'system_help': 'describe_capabilities',
+    'navigation': 'show_navigation',
 }
 MAX_STEPS = 5
 
@@ -33,6 +36,8 @@ class IntentRequest(BaseModel):
     quote: str = Field(min_length=1, max_length=1000)
     limit: Optional[int] = Field(default=None, strict=True, description='普通推荐返回款数；范围在工具分流后校验')
     order_query: Optional[OrderQuery] = None
+    navigation_target: Optional[NavigationTarget] = None
+    clarification_question: str = Field(default='', max_length=240)
 
 
 class FiniteIntents(BaseModel):
@@ -54,6 +59,8 @@ class TaskStep(BaseModel):
     tea_scope: List[str] = Field(default_factory=list, max_length=6)
     purchase_intent: Optional[RecommendationIntent] = None
     order_query: Optional[OrderQuery] = None
+    navigation_target: Optional[NavigationTarget] = None
+    clarification_question: str = Field(default='', max_length=240)
     reference_turn_id: Optional[str] = Field(default=None, max_length=80)
     reference_position: Optional[int] = Field(default=None, ge=1, le=12)
     reference_bundle_position: Optional[int] = Field(default=None, ge=1, le=3)
@@ -72,6 +79,11 @@ def _negated(message, start):
 
 
 def _clause(message, start):
+    if navigation_mentions(message):
+        segment = next((text for offset, text in task_segments(message)
+                        if offset <= start < offset + len(text)), None)
+        if segment:
+            return segment
     left = list(re.finditer(r'[，,。；;！？!?]', message[:start]))
     begin = left[-1].end() if left else 0
     tail = re.split(r'[，,。；;！？!?]', message[start:], maxsplit=1)[0]
@@ -87,12 +99,14 @@ def requested_limit(message):
 
 def explicit_requests(message):
     """High-precision current-turn verbs override stale history, never arbitrary tool names."""
-    found = []
+    mentions = navigation_mentions(message)
+    found = [(position, IntentRequest(kind='navigation', quote=quote, navigation_target=target))
+             for position, quote, target in mentions]
     reason_matches = list(REASON_PATTERN.finditer(message))
     patterns = [
         ('recommendation', r'推荐|帮我(?:选|挑|找)|给我(?:选|挑)|我(?:要|想)买|可以买|在售|\brecommend\b|\bsuggest\b'),
         ('question_answering', r'介绍|说明|讲解|阐述|解释|讲讲|科普|比较|对比|怎么泡|如何冲泡|冲泡方法|什么是|有什么区别|有何区别|多少度|泡多久|\bdescribe\b|\bexplain\b|\bintroduce\b|\bcompare\b'),
-        ('after_sales', r'我的订单|这个订单|该订单|(?:查|看|列出|显示).{0,24}订单|(?:全部|所有)订单|订单引用 ORDER_REF_[a-p]{8}_[1-9]|订单.{0,12}(?:状态|到哪|在哪|付款|发货|退款)|(?:物流|售后|退款).{0,8}(?:状态|进度)|\bmy order\b'),
+        ('after_sales', r'我的订单|这个订单|该订单|(?:查|看|列出|显示)[^，,。；;！？!?]{0,24}订单|第[零一二两三四五六七八九十\d]+(?:笔|单|个订单)|(?:全部|所有)订单|订单引用 ORDER_REF_[a-p]{8}_[1-9]|订单.{0,12}(?:状态|到哪|在哪|付款|发货|退款)|(?:物流|售后|退款).{0,8}(?:状态|进度)|\bmy order\b'),
     ]
     for kind, pattern in patterns:
         for match in re.finditer(pattern, message, re.I):
@@ -107,6 +121,8 @@ def explicit_requests(message):
             if kind == 'question_answering' and re.match(r'(?:过)?的', message[match.end():]):
                 continue
             quote = _clause(message, match.start())
+            if kind == 'after_sales' and any(nav_quote == quote for _, nav_quote, _ in mentions):
+                continue
             reason = REASON_PATTERN.search(quote)
             if kind == 'question_answering' and reason and re.fullmatch(
                     r'(?:请|并|再|先|同时|给出|说明|解释|提供|一下|please|explain|\s)*', quote[:reason.start()], re.I):
@@ -151,14 +167,20 @@ def explicit_requests(message):
     result = []
     # One bounded task per kind. Same-kind questions share their current-turn text.
     for _, request in found:
-        previous = next((r for r in result if r.kind == request.kind), None)
+        previous = next((r for r in result if r.kind == request.kind and
+                         r.navigation_target == request.navigation_target), None)
         if previous is None:
             result.append(request)
         elif request.quote not in previous.quote:
-            previous.quote = message
+            if request.kind in ('after_sales', 'navigation'):
+                begin = min(message.find(previous.quote), message.find(request.quote))
+                end = max(message.find(previous.quote) + len(previous.quote), message.find(request.quote) + len(request.quote))
+                previous.quote = message[begin:end]
+            else:
+                previous.quote = message
     # A single task owns the full instruction, including conditions before its
     # verb and trailing requests for reasons. Mixed tasks retain separate clauses.
-    if len(result) == 1:
+    if len(result) == 1 and result[0].kind != 'navigation':
         result[0].quote = message.strip()
     return result[:MAX_STEPS]
 
@@ -197,7 +219,7 @@ def extract_requests(model, message, resolved_question, history):
     ])
     extracted = (prompt | model.with_structured_output(FiniteIntents)).invoke(
         {'message': message, 'resolved': resolved_question, 'uncovered': json.dumps(uncovered, ensure_ascii=False),
-         'history': json.dumps(history, ensure_ascii=False)})
+         'history': json.dumps(_history_for_model(history), ensure_ascii=False)})
     if any(r.quote not in message for r in extracted.requests):
         raise ValueError('Intent quote is not grounded in current message')
     if requests and uncovered:
@@ -221,7 +243,14 @@ def build_plan(requests, source, message, *, purchase=None):
     for request in requests:
         if request.order_query is not None and request.kind != 'after_sales':
             raise ValueError('Unexpected order query slots')
-        if any(s.intent == request.kind for s in steps):
+        if (request.kind == 'navigation') != (request.navigation_target is not None):
+            raise ValueError('Navigation requires its finite target')
+        if request.kind == 'navigation' and (request.limit is not None or request.order_query is not None
+                                             or request.clarification_question):
+            raise ValueError('Navigation accepts only its target')
+        if request.clarification_question and request.kind != 'clarification':
+            raise ValueError('Clarification text requires a clarification task')
+        if any(s.intent == request.kind and s.navigation_target == request.navigation_target for s in steps):
             continue
         tool = recommendation_tool(purchase) if request.kind == 'recommendation' else TOOL_FOR_INTENT[request.kind]
         options = recommendation_options(request.quote) if request.kind == 'recommendation' else None
@@ -236,7 +265,9 @@ def build_plan(requests, source, message, *, purchase=None):
             except ValueError:
                 count_issue = True
         step = TaskStep(id='s{}'.format(len(steps) + 1), intent=request.kind,
-                        tool=tool, request=request.quote, limit=limit)
+                        tool=tool, request=request.quote, limit=limit,
+                        navigation_target=request.navigation_target,
+                        clarification_question=request.clarification_question)
         if request.kind == 'recommendation':
             step.purchase_intent = purchase
             step.recommendation = options
@@ -277,6 +308,13 @@ def validate_plan(plan):
     if len(set(ids)) != len(ids) or set(plan.output_order) != set(ids) or len(plan.output_order) != len(ids):
         raise ValueError('Invalid task identities or output order')
     for step in plan.steps:
+        if (step.intent == 'navigation') != (step.navigation_target is not None):
+            raise ValueError('Navigation requires its finite target')
+        if step.intent == 'navigation' and (step.depends_on or step.product_from or step.purchase_intent
+                or step.recommendation or step.order_query or step.reference_turn_id or step.knowledge_from
+                or step.tea_scope or step.reference_position or step.reference_bundle_position or step.clarification_question
+                or step.limit != 4):
+            raise ValueError('Navigation accepts no business slots or dependencies')
         expected_tool = (recommendation_tool(step.purchase_intent) if step.intent == 'recommendation'
                          else TOOL_FOR_INTENT[step.intent])
         if step.tool != expected_tool:

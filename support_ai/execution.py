@@ -37,6 +37,13 @@ def execute_plan(plan, handlers, budget_seconds=90):
             if any(completed[d].status != 'success' for d in ready.depends_on):
                 result = ToolResult(step_id=ready.id, tool=ready.tool, status='skipped',
                                     data={'answer': '前置任务未取得有效结果，暂无法继续该项查询。'})
+            elif ready.tool == 'show_navigation':
+                from .navigation import navigation_data
+                result = ToolResult(step_id=ready.id, tool=ready.tool, status='success',
+                                    data=navigation_data(ready.navigation_target, ready.request))
+            elif ready.tool == 'ask_clarification' and ready.clarification_question:
+                result = ToolResult(step_id=ready.id, tool=ready.tool, status='needs_clarification',
+                                    data={'answer': ready.clarification_question})
             elif time.monotonic() - started >= budget_seconds:
                 result = ToolResult(step_id=ready.id, tool=ready.tool, status='error',
                                     data={'answer': '本次处理已达到时间预算，请稍后继续。', 'error_type': 'BudgetExceeded'})

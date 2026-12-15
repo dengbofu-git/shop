@@ -16,7 +16,7 @@ from .query_rewrite import (QueryPolicy, normalize_text, rule_queries, unique_qu
                             insufficiency, focused_retry_queries, coverage_order, coverage_missing, SUBJECTS, FACETS, concepts)
 from .pii import redact
 from .grounding import COVERAGE_PENDING, COVERAGE_UNCONFIRMED
-from .retry_decision import build_focused_query, decide_retry, needs_semantic_review
+from .retry_decision import answer_targets, build_focused_query, decide_retry, needs_semantic_review
 
 RETRY_TIME_RESERVE = 2.0
 ANSWER_TIME_RESERVE = 5.0
@@ -112,13 +112,17 @@ class KnowledgeRetriever:
             return []
         audit = self.audit[-1]
         target = audit.get('semantic_target')
-        notes = ['{}:{}:{}'.format(COVERAGE_PENDING, *target)] if target else []
-        missing = [SUBJECTS[k][0] for k in audit.get('missing_subjects', [])
-                   if not target or k != target[0]]
-        if missing:
-            notes.append('本次检索未找到同时覆盖{}与所问主题的直接证据；回答应明确资料缺口，不据此推断。'.format('、'.join(missing)))
-        elif not target and audit.get('remaining_issues'):
-            notes.append('本次检索存在资料数量或关联性不足的信号；请仅回答证据直接支持的内容，并说明限制。')
+        pending = [tuple(target)] if target else []
+        question = audit.get('original_query', '')
+        pending.extend((subject, facet) for subject, facet, _ in answer_targets(question)
+                       if subject in audit.get('missing_subjects', []))
+        # Keyword co-occurrence is a retrieval signal, not a finding that the
+        # final cited evidence is absent. Only verified answer coverage can
+        # discharge these pending targets or report a specific missing part.
+        pending = list(dict.fromkeys(pending))[:6]
+        notes = ['{}:{}:{}'.format(COVERAGE_PENDING, *pair) for pair in pending]
+        if not pending and audit.get('remaining_issues'):
+            notes.append('本次检索尚不能确认问题中的所有内容均已覆盖。')
         if not target and audit.get('selected_ids') and audit.get('semantic_status') in (
                 'pending', 'rejected', 'unavailable'):
             notes.append(COVERAGE_UNCONFIRMED)

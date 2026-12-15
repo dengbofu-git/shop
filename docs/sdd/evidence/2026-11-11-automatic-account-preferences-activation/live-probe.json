@@ -1,0 +1,19 @@
+{
+  "started_at": "2026-11-11T08:55:50.143057+00:00",
+  "model_calls": 0,
+  "synthetic_namespace": "ple72f876b",
+  "mcp_model_usage": {
+    "calls": 0,
+    "input_tokens": 0,
+    "output_tokens": 0
+  },
+  "anonymous_http": 401,
+  "put_get_delete": true,
+  "six_fields": true,
+  "mcp_owned_projection_only": true,
+  "page_http": 200,
+  "page_version_matches": true,
+  "synthetic_cleanup_complete": true,
+  "finished_at": "2026-11-11T08:55:51.348774+00:00",
+  "passed": true
+}

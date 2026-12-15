@@ -50,6 +50,7 @@ def main():
     parser.add_argument('--mcp-workers', type=int, default=2)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--check', action='store_true')
+    mode.add_argument('--watch-reservations', action='store_true')
     mode.add_argument('--profile-status', action='store_true')
     mode.add_argument('--profile-worker', action='store_true')
     args = parser.parse_args()
@@ -61,6 +62,7 @@ def main():
     load_dotenv(args.env_file, override=False)
     load_dotenv(args.postgres_env_file, override=False)
     load_dotenv(args.runtime_env, override=True)
+    load_dotenv(ROOT / '.scratch/runtime/ocr-host.env', override=False)
     if args.media_root:
         os.environ['DJANGO_MEDIA_ROOT'] = str(args.media_root.resolve())
     os.chdir(ROOT)
@@ -85,6 +87,8 @@ def main():
     elif args.check:
         check_schema()
         print('Python 3.13 / Django 5.2 checks, database connectivity and migration readiness passed.', flush=True)
+    elif args.watch_reservations:
+        call_command('watch_stock_reservations')
     else:
         call_command('run_support_backend', addrport=args.addrport,
                      mcp_port=args.mcp_port, mcp_workers=args.mcp_workers)

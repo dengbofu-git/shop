@@ -1,5 +1,6 @@
 import os
 import re
+from urllib.parse import urlsplit
 from decimal import Decimal,InvalidOperation
 from alipay import AliPay
 from django.conf import settings
@@ -13,8 +14,9 @@ def client():
     try:
         with open(settings.BASE_DIR/'app_key/alipay_public_key.pem') as file:public_key=file.read()
         return AliPay(appid=settings.ALIPAY_APP_ID,app_notify_url=settings.ALIPAY_APP_NOTIFY_URL,
-            app_private_key_string=settings.ALIPAY_APP_PRIVATE_KEY,alipay_public_key_string=public_key)
-    except Exception:raise ReservationError('PAYMENT_NOT_CONFIGURED','支付服务未配置，请稍后重试',503)
+            app_private_key_string=settings.ALIPAY_APP_PRIVATE_KEY,alipay_public_key_string=public_key,
+            debug=urlsplit(settings.ALIPAY_PAY_URL).hostname == 'openapi-sandbox.dl.alipaydev.com')
+    except Exception:raise ReservationError('PAYMENT_NOT_CONFIGURED','暂时无法使用支付宝付款，请稍后再试或联系客服。',503)
 
 
 def payment_data(order):
@@ -27,7 +29,7 @@ def payment_data(order):
     if order.checkout_request_id is not None:
         return checkout_payment_data(order.user_profile, order.checkout_request_id)
     if not getattr(settings,'ALIPAY_SELLER_ID',os.getenv('ALIPAY_SELLER_ID','')):
-        raise ReservationError('PAYMENT_NOT_CONFIGURED','支付服务尚未完成收款方校验配置，请联系平台',503)
+        raise ReservationError('PAYMENT_NOT_CONFIGURED','暂时无法使用支付宝付款，请稍后再试或联系客服。',503)
     url=client().api_alipay_trade_page_pay(subject='tea_saas采购订单',out_trade_no=order.pk,total_amount=str(order.total_amount),
         return_url=getattr(settings,'PAYMENT_RETURN_URL','http://127.0.0.1:8000/v1/pays/notify'),time_expire=timezone.localtime(order.expires_at).strftime('%Y-%m-%d %H:%M:%S'))
     return {'order_id':order.pk,'carts_count':order.total_count,'total_amount':str(order.total_amount),
@@ -37,7 +39,7 @@ def payment_data(order):
 
 def checkout_payment_data(user, checkout_id):
     if not getattr(settings, 'ALIPAY_SELLER_ID', os.getenv('ALIPAY_SELLER_ID', '')):
-        raise ReservationError('PAYMENT_NOT_CONFIGURED', '支付服务尚未完成收款方校验配置，请联系平台', 503)
+        raise ReservationError('PAYMENT_NOT_CONFIGURED', '暂时无法使用支付宝付款，请稍后再试或联系客服。', 503)
     payment = prepare_checkout_payment(user, checkout_id)
     provider = client()
     allocations = list(payment.allocations.select_related('order').order_by('order_id'))

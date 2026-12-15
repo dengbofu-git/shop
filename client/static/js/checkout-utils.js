@@ -44,6 +44,7 @@
     }
     function payment(state, addressId) {
         var params = new URLSearchParams({ address_id: addressId, settlement_type: state.type });
+        params.set('auto_pay', '1');
         if (String(state.type) === '1') {
             params.set('buy_count', state.count);
             params.set('sku_id', state.sku);

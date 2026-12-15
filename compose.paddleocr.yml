@@ -4,11 +4,13 @@ services:
     image: ccr-2vdh3abv-pub.cnc.bj.baidubce.com/paddlepaddle/paddleocr-vl@sha256:ad0b1f056a76967f9191cd06398e8babb21b49a4673a28c3de5fd31f481884db
     entrypoint: [python, -u, /service/server.py]
     init: true
-    restart: unless-stopped
+    # 仅显式启动，不随 Docker Desktop 启动。
+    profiles: [on-demand]
+    restart: "no"
     user: root
     shm_size: 1gb
     ports:
-      - "127.0.0.1:18080:8080"
+      - "127.0.0.1:19080:8080"
     volumes:
       - ./deploy/paddleocr:/service:ro
       - paddle-cache:/home/paddleocr/.paddlex

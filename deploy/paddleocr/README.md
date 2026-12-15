@@ -11,11 +11,11 @@
 ```powershell
 New-Item -ItemType Directory -Force .scratch/paddleocr | Out-Null
 python -c "from pathlib import Path; import secrets; p=Path('.scratch/paddleocr/api-key'); p.exists() or p.write_text(secrets.token_hex(32), encoding='utf8')"
-docker compose --env-file deploy/knowledge-worker/compose.env -f compose.paddleocr.yml up -d
+docker compose --env-file deploy/knowledge-worker/compose.env -f compose.paddleocr.yml up -d paddleocr
 docker compose --env-file deploy/knowledge-worker/compose.env -f compose.paddleocr.yml logs --tail 30
 ```
 
-如果旧实验容器仍占用 18080，先停止那个实验容器；不要移除模型卷或其他业务容器。等健康状态为 healthy 后执行：
+如果旧实验容器仍占用 19080，先停止那个实验容器；不要移除模型卷或其他业务容器。等健康状态为 healthy 后执行：
 
 ```powershell
 ./deploy/paddleocr/configure-client.ps1
@@ -72,3 +72,7 @@ python -m unittest ai_storage.test_paddle_document ai_storage.test_vision ai_sto
 ```
 
 数据库测试只允许 `AI_PADDLEOCR_TEST_DATABASE=paddle_document_test_<24位十六进制>`，实际数据库名必须完全一致，并禁止 MySQL 连接。真实识别验收及当前业务启用边界见 `docs/sdd/evidence/2026-10-28-paddleocr-stage1/verification.md`。代码实现、隔离验收、业务库启用、知识发布分别报告。
+
+## 本机按需运行
+
+服务仅在显式启动 paddleocr 时运行，restart 为 no；宿主端口为 127.0.0.1:19080，避免占用 DDD 的 18080。使用完成后执行同一 Compose 项目的 stop paddleocr。模型缓存卷保留，容器内部地址 paddleocr:8080 不变。

@@ -31,6 +31,27 @@ def _relative_period(word, today):
 
 def creation_period(message, today=None):
     today = today or order_today()
+    digits = {'一': 1, '二': 2, '两': 2, '三': 3, '四': 4, '五': 5,
+              '六': 6, '七': 7, '八': 8, '九': 9}
+    def normalize_days(match):
+        word = match[2]
+        if '十' in word:
+            left, right = word.split('十', 1)
+            if (left and left not in digits) or (right and right not in digits):
+                raise ValueError('请明确近多少天的创建日期范围。')
+            count = digits.get(left, 1) * 10 + digits.get(right, 0)
+        else:
+            count = digits.get(word)
+        if not count:
+            raise ValueError('请明确近多少天的创建日期范围。')
+        return match[1] + str(count) + '天'
+    message = re.sub(r'(最近|近|过去)([一二两三四五六七八九十]{1,3})天', normalize_days, message)
+    # A date next to an event is not an order-creation filter. Never answer
+    # historical shipping/payment questions with only a current-state read.
+    if re.search(r'(?:今天|昨天|前天|\d{1,2}月\d{1,2}日?|\d{4}[-/]\d{1,2}[-/]\d{1,2})'
+                 r'\s*(?:已经|已|是否|有没有|有无|才|就|没有|没|未)?\s*'
+                 r'(?:付(?:过)?款|支付(?:过)?|发(?:过)?货|收(?:过)?货|完成(?:过)?)', message):
+        raise ValueError('目前只能按创建日期查询实时订单状态，不能核验指定日期的付款或发货历史。')
     explicit = list(DATE_TEXT.finditer(message))
     relative = list(RELATIVE.finditer(message))
     day_ranges = list(re.finditer(r'(?:最近|近|过去)([1-9]\d{0,3})天', message))

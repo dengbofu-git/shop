@@ -1,0 +1,48 @@
+{
+  "observed_at": "2026-11-11T08:56:44.3875553Z",
+  "root": "E:\\django\\dadashop",
+  "runtime": "E:\\django\\dadashop\\.scratch\\runtime-py313\\Scripts\\python.exe",
+  "web_pid": 39340,
+  "mcp_pid": 39108,
+  "launcher_pids": {
+    "backend": 5888,
+    "cleanup": 39200,
+    "profile": 40340
+  },
+  "process_trees": {
+    "backend": [
+      5888,
+      33492,
+      34224,
+      33724,
+      39108,
+      39424,
+      6580,
+      30372,
+      36296,
+      36304,
+      30176,
+      32620,
+      39340
+    ],
+    "cleanup": [
+      39200,
+      34400,
+      39824
+    ],
+    "profile": [
+      40340,
+      35656,
+      31160
+    ]
+  },
+  "single_owned_listener_per_port": true,
+  "mcp_workers": 2,
+  "profile_status": "ready",
+  "profile_enabled": true,
+  "knowledge_worker_running": true,
+  "knowledge_worker_same_readonly_source": true,
+  "knowledge_worker_id": "a10e3b45f3f9d5b6ff0b1be8c261071d16b8e26e49d336be54394d85b72648cc",
+  "stdout": "E:\\django\\dadashop\\.scratch\\runtime\\profile-worker-20261111-085400-533.out.log",
+  "stderr": "E:\\django\\dadashop\\.scratch\\runtime\\profile-worker-20261111-085400-533.err.log"
+}

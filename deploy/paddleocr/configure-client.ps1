@@ -1,4 +1,4 @@
-param([string]$ServiceUrl = 'http://127.0.0.1:18080')
+param([string]$ServiceUrl = 'http://127.0.0.1:19080')
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $localRoot = Join-Path $repoRoot '.scratch/paddleocr'

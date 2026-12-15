@@ -14,11 +14,14 @@ from .pii import contains_pii, redact
 from .planning import IntentRequest, build_plan, requested_limit, validate_plan, recommendation_tool, explicit_requests
 from .telemetry import agent_span
 from .semantic_planning import (SemanticPlan, DialogueState, plan_turn, response_state, fixed_reply)
+from .task_binding import TaskBindingError
 from .grounding import generate_grounded_answer
 from .business_grounding import make_answer_block, enforce_answer_consistency, needs_model_review
 from .cost_control import BudgetedGraph, ModelBudgetExceeded
 from .diagnostics import error_diagnostic
 from .streaming import progress
+from .navigation import result_actions, MORE, navigation_remainder
+from .model_context import model_context
 
 logger = logging.getLogger(__name__)
 FALLBACK = '您希望了解茶叶知识、挑选商品，还是查询订单？请补充具体要求。'
@@ -69,6 +72,7 @@ class SupportState(TypedDict, total=False):
     answer_blocks: list
     fact_check: dict
     planning_diagnostics: list
+    task_context: object
 
 
 def _text(reply):
@@ -80,6 +84,18 @@ def fixed_result(message, history=None):
     if not fixed_reply(message):
         return None
     return build_graph(None).invoke({'message': message.strip(), 'recent_turns': history or []})
+
+
+def navigation_result(message, history):
+    """Caller must first reliably load the authenticated committed conversation."""
+    requests = explicit_requests(message)
+    if not MORE.fullmatch(message.strip()) and (
+            not requests or any(r.kind != 'navigation' for r in requests)):
+        return None
+    # Supplements mixed with a navigation clause still need their purchase plan.
+    if not MORE.fullmatch(message.strip()) and navigation_remainder(message, (r.quote for r in requests)):
+        return None
+    return build_graph(None).invoke({'message': message.strip(), 'recent_turns': history})
 
 
 def build_graph(model, knowledge_search=None, tool_factory=None):
@@ -119,7 +135,12 @@ def build_graph(model, knowledge_search=None, tool_factory=None):
                     semantic = SemanticPlan(action='new_request', standalone_question=state['safe_message'], requests=requests)
                     source, previous = 'rules', active_state(history)
                 else:
-                    semantic, source, previous = plan_turn(model, state['safe_message'], history, state.get('memory'))
+                    task_options = ({'task_context': state['task_context']}
+                                    if state.get('task_context') is not None else {})
+                    semantic, source, previous = plan_turn(model, state['safe_message'], history, state.get('memory'),
+                                                          **task_options)
+            except TaskBindingError:
+                raise
             except ValueError as exc:
                 diagnostics.append(error_diagnostic(exc, 'semantic.plan'))
                 logger.warning('support.planning.unavailable', extra={'error_type': type(exc).__name__})
@@ -153,8 +174,10 @@ def build_graph(model, knowledge_search=None, tool_factory=None):
                 requests = [IntentRequest(kind='clarification', quote=state['safe_message'])]
             purchase = semantic.purchase
             if purchase is not None and any(r.kind == 'recommendation' for r in requests):
+                context = state.get('task_context')
                 purchase = validate_recommendation_intent(purchase, state['safe_message'],
-                    state.get('recent_turns', []), state.get('memory'), branch_rules=False)
+                    context.evidence_history if context is not None else state.get('recent_turns', []),
+                    state.get('memory'), branch_rules=False)
             plan = build_plan(requests, source, state['safe_message'], purchase=purchase)
             for step in plan.steps:
                 if semantic.result_reference and step.intent in ('product_details', 'recommendation_explanation') and not step.product_from:
@@ -190,7 +213,7 @@ def build_graph(model, knowledge_search=None, tool_factory=None):
         fixed = fixed_reply(state['safe_message'])
         if fixed or semantic.action == 'cancel':
             step = state['plan']['steps'][0]
-            answer = fixed[1] if fixed else '已取消当前任务。您可以提出新的要求。'
+            answer = fixed[1] if fixed else (semantic.clarification_question or '已取消当前推荐。您可以提出新的要求。')
             return {'tool_results': [ToolResult(step_id=step['id'], tool=step['tool'],
                                                 status='success', data={'answer': answer}).model_dump()]}
         if tool_factory:
@@ -211,12 +234,12 @@ def build_graph(model, knowledge_search=None, tool_factory=None):
         def model_value(value):
             # File provenance stays in the response/audit, not the model budget.
             if isinstance(value, dict):
-                return {key: model_value(item) for key, item in value.items() if key not in ('mappings', 'next_cursor')}
+                return {key: model_value(item) for key, item in value.items() if key != 'mappings'}
             if isinstance(value, list):
                 return [model_value(item) for item in value]
             return value
         return {'message': state['safe_message'], 'resolved': state['resolved_question'],
-                'history': json.dumps(state.get('recent_turns', []), ensure_ascii=False),
+                'history': json.dumps(model_context(state.get('recent_turns', [])), ensure_ascii=False),
                 'results': json.dumps(model_value(state['tool_results']), ensure_ascii=False)}
 
     def compose(state):
@@ -283,7 +306,13 @@ def build_graph(model, knowledge_search=None, tool_factory=None):
         if order_result:
             response['order_result'] = {'status': order_result['status'], **{
                 key: order_result['data'].get(key) for key in ('orders', 'queried_at', 'query',
-                    'total_count', 'returned_count', 'has_more', 'next_cursor', 'page_offset', 'snapshot_at')}}
+                    'returned_count')}}
+            if not state.get('compliance_blocked') and order_result['data'].get('order_display_boundary') in ('replace', 'invalidate'):
+                response['order_display_boundary'] = order_result['data']['order_display_boundary']
+        if not state.get('compliance_blocked'):
+            actions = result_actions(results)
+            if actions:
+                response['actions'] = actions
         recommendation = next((r for r in results if r['tool'] in ('recommend_products', 'recommend_bundle')), None)
         if recommendation:
             for key in ('recommendation_status', 'product_intent', 'recommendation_groups', 'recommendation_options',
